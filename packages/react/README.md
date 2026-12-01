@@ -128,17 +128,23 @@ const table = useDataTable({ dataSource, columns, rowKey: "id", lockedFilters: l
 The UI-independent filter model; `@datatablex/antd` uses it as well. **Experimental** (`@experimental`): its shape may change during 0.x, even in a patch release, so pin the version if you use it in production ([API stability](https://github.com/ersinozdmr/datatablex/blob/main/STABILITY.md)). If you build a filter bar or builder with another UI kit:
 
 - **Column roles:** rules and nodes are bound to a column by `field`; `columnsByField(columns)` gives this mapping (columns with `field: null` are left out; of columns that share a field, the first one wins).
-- **Rule model:** `FilterRule` (field + operator + value), `ruleOperatorsFor(column)` (the conditions to offer, by column type and `filterOperators`), `ruleToNode`/`nodeToRule` (rule to wire node and back; `datetime` day rules are compiled into a half-open `gte` + `lt` group in the column's `timezone`, and reversed ranges are put in order), `readEntries`/`writeEntries` (the rules of the root `AND` and the external nodes that are preserved).
+- **Rule model:** `FilterRule` (field + operator + value), `ruleOperatorsFor(column)` (the conditions to offer, by column type and `filterOperators`), `ruleToNode`/`nodeToRule` (rule to wire node and back; `datetime` day rules are compiled into a half-open `gte` + `lt` group in the column's `timezone`, and reversed ranges are put in order), `readEntries`/`writeEntries` (the rules of the root `AND` and the external nodes that are preserved) and `compileEntries` (the same tree as `writeEntries`, plus the rules that were left out and why).
+- **Which columns to offer:** pass `table.columns` to these functions, not your raw column definitions: only `table.columns` is narrowed by the endpoint meta and carries the state of server-provided enum options. Offer only the columns for which `ruleOperatorsFor(column)` is not empty, and apply a rule only when `ruleToNode` compiles it. A rule on a column that cannot be filtered right now is not sent: for example an enum column with no options (none given by hand, the meta has not arrived yet, or the server options are empty or failed to load). `writeEntries` skips such a rule (with a warning in development mode); `compileEntries` reports it as `"notFilterable"`, next to `"incomplete"` (a half-finished rule) and `"unknownField"`.
 - **Advanced builder draft:** `toDraft`/`fromDraft`, `insertNode`/`removeNode`/`replaceNode`/`duplicateNode`/`setGroupOperator`, `validateDraft` and `checkFilterTree` (the same leaf and depth counting as the backend).
 
 ```ts
-import { ruleOperatorsFor, ruleToNode } from "@datatablex/react/filter-model";
+import { compileEntries, ruleOperatorsFor, ruleToNode } from "@datatablex/react/filter-model";
 
 const node = ruleToNode(
   { field: "accessDate", operator: "dayBetween", value: ["2026-09-01", "2026-09-10"] },
   accessDateColumn,
 );
 table.setFilters(node ? { operator: "AND", filters: [node] } : null);
+
+// A bar that keeps one rule per control:
+const { filters, dropped } = compileEntries(entries, table.columns);
+table.setFilters(filters);
+if (dropped.some((d) => d.reason !== "incomplete")) console.warn("Not applied:", dropped);
 ```
 
 ## URL sync (`syncWithUrl`)

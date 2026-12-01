@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { DataSource, DataTableEndpointMeta, DataTableFieldOption, DataTableQuery, FilterGroup } from "@datatablex/core";
 import { applyEndpointMeta } from "../state/endpointMeta.js";
-import { readEntries, ruleKindOf, ruleOperatorsFor } from "../state/filterRules.js";
+import { compileEntries, readEntries, ruleKindOf, ruleOperatorsFor } from "../state/filterRules.js";
 import { useDataTable } from "../state/useDataTable.js";
 import { createRestDataSource } from "../query/createRestDataSource.js";
 import type { ReactDataTableColumn } from "../types.js";
@@ -169,6 +169,12 @@ describe("useDataTable — server options", () => {
     expect(readEntries(result.current.filters, result.current.columns)).toEqual([{ type: "external", node: statusFilter.filters[0] }]);
     // No automatic retry (no loop).
     expect(dataSource.getOptions).toHaveBeenCalledTimes(1);
+    // A NEW rule on the disabled column is not sent, and the caller is told why.
+    const rule = { field: "status", operator: "in", value: ["closed"] } as const;
+    expect(compileEntries([{ type: "rule", rule: { ...rule, value: [...rule.value] } }], result.current.columns)).toEqual({
+      filters: null,
+      dropped: [{ rule: { ...rule, value: ["closed"] }, reason: "notFilterable" }],
+    });
 
     fail = false;
     act(() => result.current.loadOptions!("status"));

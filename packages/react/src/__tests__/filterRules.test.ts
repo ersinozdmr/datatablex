@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FilterGroup } from "@datatablex/core";
 import {
+  compileEntries,
   excludesNulls,
   nodeToRule,
   readEntries,
@@ -177,6 +178,76 @@ describe("readEntries / writeEntries", () => {
   it("an incomplete rule is skipped; returns null when no node remains", () => {
     expect(writeEntries([{ type: "rule", rule: { field: "name", operator: "contains", value: "" } }], columns)).toBeNull();
     expect(readEntries(null, columns)).toEqual([]);
+  });
+});
+
+describe("compileEntries", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const pending: FilterRule = { field: "status", operator: "in", value: ["pending"] };
+  const statusWithout = (extra: Partial<ReactDataTableColumn<Row>>): ReactDataTableColumn<Row> => ({
+    key: "status",
+    title: "Status",
+    type: "enum",
+    filterable: true,
+    filterOperators: ["in", "notIn"],
+    ...extra,
+  });
+
+  it("an enum rule compiles while options are present or pending, and is reported as notFilterable otherwise", () => {
+    const tree: FilterGroup = { operator: "AND", filters: [{ field: "status", operator: "in", value: ["pending"] }] };
+    const cases: Array<[ReactDataTableColumn<Row>, FilterGroup | null]> = [
+      [statusWithout({}), null],
+      [statusWithout({ optionsState: "idle" }), tree],
+      [statusWithout({ optionsState: "loading" }), tree],
+      [{ ...status, optionsState: "ready" }, tree],
+      [statusWithout({ optionsState: "error", options: [], filterable: false }), null],
+    ];
+    for (const [column, filters] of cases) {
+      const result = compileEntries([{ type: "rule", rule: pending }], [column]);
+      expect(result.filters).toEqual(filters);
+      expect(result.dropped).toEqual(filters ? [] : [{ rule: pending, reason: "notFilterable" }]);
+    }
+  });
+
+  it("reports each dropped rule with its reason, in entry order, and keeps external nodes", () => {
+    const external = { field: "ghost", operator: "eq", value: 1 } as const;
+    const incomplete: FilterRule = { field: "name", operator: "contains", value: " " };
+    const unknown: FilterRule = { field: "missing", operator: "eq", value: "x" };
+    const off: FilterRule = { field: "price", operator: "gte", value: 3 };
+    const ok: FilterRule = { field: "active", operator: "eq", value: true };
+    const result = compileEntries(
+      [
+        { type: "rule", rule: incomplete },
+        { type: "external", node: external },
+        { type: "rule", rule: unknown },
+        { type: "rule", rule: off },
+        { type: "rule", rule: ok },
+      ],
+      [name, { ...price, filterable: false }, active],
+    );
+    expect(result.filters).toEqual({ operator: "AND", filters: [external, { field: "active", operator: "eq", value: true }] });
+    expect(result.dropped).toEqual([
+      { rule: incomplete, reason: "incomplete" },
+      { rule: unknown, reason: "unknownField" },
+      { rule: off, reason: "notFilterable" },
+    ]);
+  });
+
+  it("writeEntries returns the same tree, warns in development for a rule the column cannot carry, and stays silent for an incomplete one", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(writeEntries([{ type: "rule", rule: { field: "name", operator: "contains", value: "" } }], columns)).toBeNull();
+    expect(writeEntries([{ type: "rule", rule: { field: "price", operator: "gte", value: 3 } }], columns)).toEqual({
+      operator: "AND",
+      filters: [{ field: "price", operator: "gte", value: 3 }],
+    });
+    expect(warn).not.toHaveBeenCalled();
+
+    expect(writeEntries([{ type: "rule", rule: pending }], [statusWithout({})])).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('"status" (notFilterable)');
   });
 });
 

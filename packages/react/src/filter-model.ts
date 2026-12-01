@@ -8,7 +8,10 @@
  * @experimental May change in any release while the package is in 0.x.
  */
 export type {
+  CompiledEntries,
   DateRuleOperator,
+  DroppedRule,
+  DroppedRuleReason,
   FilterEntry,
   FilterRule,
   NullRuleOperator,
@@ -17,7 +20,7 @@ export type {
   RuleOperator,
   TextRuleOperator,
 } from "./state/filterRules.js";
-export { columnsByField, excludesNulls, nodeToRule, readEntries, ruleKindOf, ruleOf, ruleOperatorsFor, ruleToNode, writeEntries } from "./state/filterRules.js";
+export { columnsByField, compileEntries, excludesNulls, nodeToRule, readEntries, ruleKindOf, ruleOf, ruleOperatorsFor, ruleToNode, writeEntries } from "./state/filterRules.js";
 export type { DraftGroup, DraftLimits, DraftNode, DraftRuleValue, DraftValidation, FilterTreeCheck } from "./state/filterDraft.js";
 export {
   checkFilterTree,
