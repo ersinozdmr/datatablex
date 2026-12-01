@@ -120,10 +120,15 @@ function compileGroup<T>(group: DraftGroup, byKey: Map<string, ReactDataTableCol
 }
 
 /**
- * Draft to wire tree. Empty groups are dropped. Half-finished rules are also
- * skipped, but the builder catches them with `validateDraft` and blocks "Apply",
- * so the applied filter never silently differs from what the user sees.
- * Returns `null` when nothing compiles.
+ * Draft to wire tree. Empty groups are dropped. Rules that do not compile are
+ * skipped: half-finished ones, rules whose field has no column among the given
+ * columns, and rules whose column cannot be filtered right now (for example an
+ * enum column whose server options failed to load; see `DroppedRuleReason`).
+ * `validateDraft` reports all of them in `incomplete`, because it uses the same
+ * compilation: call it before `fromDraft` and block "Apply" while it is not
+ * `valid`, so the applied filter never silently differs from what the user
+ * sees. Pass `table.columns`, not the raw column definitions. Returns `null`
+ * when nothing compiles.
  */
 export function fromDraft<T>(root: DraftGroup, columns: ReactDataTableColumn<T>[]): FilterGroup | null {
   return compileGroup(root, columnsByField(columns));

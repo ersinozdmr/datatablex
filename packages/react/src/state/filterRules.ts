@@ -470,22 +470,103 @@ export function readEntries<T>(filters: FilterGroup | null, columns: ReactDataTa
 }
 
 /**
- * Entries to a new filter tree. Rules that cannot be compiled (half-finished)
- * and rules whose column is not among the given columns are skipped; external nodes stay in
- * place as they are. Returns `null` if no node is left, because an empty
- * `FilterGroup` is a 400 on the backend.
+ * Why `compileEntries` left a rule out of the tree:
+ *
+ * - `"incomplete"`: the column can be filtered, but the rule's operator or
+ *   value does not compile (a draft left half-finished in the editor);
+ * - `"unknownField"`: none of the given columns has the rule's field;
+ * - `"notFilterable"`: the column exists but cannot be filtered right now
+ *   (`ruleKindOf` returns `null`): it is not `filterable`, the endpoint meta
+ *   turned its filter off, or it is an enum column without options (none given
+ *   by hand, the meta has not arrived yet, or the server options are empty or
+ *   failed to load).
  */
-export function writeEntries<T>(entries: FilterEntry[], columns: ReactDataTableColumn<T>[]): FilterGroup | null {
+export type DroppedRuleReason = "incomplete" | "unknownField" | "notFilterable";
+
+/** A rule that `compileEntries` left out of the tree, with the reason. */
+export interface DroppedRule {
+  /** The rule as it was given. */
+  rule: FilterRule;
+  /** Why it was left out. */
+  reason: DroppedRuleReason;
+}
+
+/** The result of `compileEntries`. */
+export interface CompiledEntries {
+  /** The new filter tree; `null` when no node is left. */
+  filters: FilterGroup | null;
+  /** The rules that were left out, in entry order. */
+  dropped: DroppedRule[];
+}
+
+/**
+ * Entries to a new filter tree, and the rules that could not be part of it.
+ * External nodes stay in place as they are. `filters` is `null` if no node is
+ * left, because an empty `FilterGroup` is a 400 on the backend.
+ *
+ * Pass `table.columns` (narrowed by the endpoint meta and carrying the
+ * `optionsState` of server options), not the raw column definitions. A UI that
+ * offers only the columns for which `ruleOperatorsFor(column)` is not empty and
+ * applies only rules that `ruleToNode` compiles never gets a dropped rule other
+ * than `"incomplete"`; any other reason means the UI let the user build a rule
+ * that is not sent.
+ *
+ * @example
+ * ```ts
+ * const { filters, dropped } = compileEntries(entries, table.columns);
+ * table.setFilters(filters);
+ * if (dropped.some((d) => d.reason !== "incomplete")) showWarning(dropped);
+ * ```
+ */
+export function compileEntries<T>(entries: FilterEntry[], columns: ReactDataTableColumn<T>[]): CompiledEntries {
   const byKey = columnsByField(columns);
   const nodes: Array<Filter | FilterGroup> = [];
+  const dropped: DroppedRule[] = [];
   for (const entry of entries) {
     if (entry.type === "external") {
       nodes.push(entry.node);
       continue;
     }
-    const column = byKey.get(entry.rule.field);
-    const node = column ? ruleToNode(entry.rule, column) : null;
+    const { rule } = entry;
+    const column = byKey.get(rule.field);
+    if (!column) {
+      dropped.push({ rule, reason: "unknownField" });
+      continue;
+    }
+    if (!ruleKindOf(column)) {
+      dropped.push({ rule, reason: "notFilterable" });
+      continue;
+    }
+    const node = ruleToNode(rule, column);
     if (node) nodes.push(node);
+    else dropped.push({ rule, reason: "incomplete" });
   }
-  return nodes.length ? { operator: "AND", filters: nodes } : null;
+  return { filters: nodes.length ? { operator: "AND", filters: nodes } : null, dropped };
+}
+
+/**
+ * Entries to a new filter tree: the `filters` of `compileEntries`. Rules that
+ * cannot be compiled are skipped: half-finished ones, rules whose column is not
+ * among the given columns, and rules whose column cannot be filtered right now
+ * (see `DroppedRuleReason`); external nodes stay in place as they are. Returns
+ * `null` if no node is left, because an empty `FilterGroup` is a 400 on the
+ * backend.
+ *
+ * A half-finished rule is skipped silently. In development mode the other two
+ * cases log a warning, because the rule the user built is not sent; use
+ * `compileEntries` to handle them in the UI.
+ */
+export function writeEntries<T>(entries: FilterEntry[], columns: ReactDataTableColumn<T>[]): FilterGroup | null {
+  const { filters, dropped } = compileEntries(entries, columns);
+  if (process.env.NODE_ENV !== "production") {
+    const unexpected = dropped.filter((d) => d.reason !== "incomplete");
+    if (unexpected.length) {
+      console.warn(
+        `[datatablex] writeEntries skipped ${unexpected.length === 1 ? "a rule" : `${unexpected.length} rules`} that the filter tree cannot carry: ` +
+          unexpected.map((d) => `"${d.rule.field}" (${d.reason})`).join(", ") +
+          ". Pass table.columns (not the raw column definitions) and offer only the columns for which ruleOperatorsFor(column) is not empty; compileEntries returns these rules.",
+      );
+    }
+  }
+  return filters;
 }
