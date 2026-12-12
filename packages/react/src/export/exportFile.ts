@@ -87,7 +87,7 @@ export function serverExportColumnsFor<T>(
   for (const state of [...columnState].sort((a, b) => a.order - b.order)) {
     const column = byKey.get(state.key);
     if (!column || state.hidden || column.exportable === false) continue;
-    const field = typeof column.accessor === "string" ? column.accessor : column.accessor ? null : columnField(column);
+    const field = column.exportField ?? (typeof column.accessor === "string" ? column.accessor : column.accessor ? null : columnField(column));
     if (field === null || (allowed && !allowed.has(field))) {
       skipped.push(column.key);
       continue;

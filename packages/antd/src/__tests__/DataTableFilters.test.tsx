@@ -90,7 +90,15 @@ describe("<DataTable> — the filter bar as the single interface", () => {
     render(<DataTable dataSource={source} columns={columns} rowKey="id" filterBar={false} />);
     await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
     expect(screen.queryByRole("group", { name: "Filters" })).not.toBeInTheDocument();
-    // Without the filter interface, the header menu has no "Filter" item either.
+    // Without the filter interface the headers switch to simple mode: no menu, the header sorts.
+    expect(screen.queryByTestId("column-header-trigger-name")).not.toBeInTheDocument();
+    expect(screen.getByTestId("column-header-name")).toBeInTheDocument();
+  });
+
+  it("with filterBar={false} and headerMode=\"standard\" the header menu has no \"Filter\" item", async () => {
+    const { source } = recordingSource();
+    render(<DataTable dataSource={source} columns={columns} rowKey="id" filterBar={false} headerMode="standard" />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
     await userEvent.setup().click(screen.getByTestId("column-header-trigger-name"));
     await screen.findByRole("menu", { name: /Name/ });
     expect(screen.queryByRole("menuitem", { name: /Filter/ })).not.toBeInTheDocument();
@@ -284,7 +292,7 @@ describe("<DataTable> — the filter bar as the single interface", () => {
 
     function LockedHarness({ source, maxRules }: { source: DataSource<Row>; maxRules?: number }) {
       const table = useDataTable<Row>({ dataSource: source, columns, rowKey: "id", lockedFilters: locked });
-      return <DataTable table={table} filterBar={maxRules ? { maxRules } : true} />;
+      return <DataTable table={table} filterBar={{ addButton: true, ...(maxRules ? { maxRules } : null) }} />;
     }
 
     it("appears as a summary that cannot be removed; Clear all does not touch it", async () => {

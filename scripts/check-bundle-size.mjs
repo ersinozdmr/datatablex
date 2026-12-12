@@ -23,11 +23,16 @@ const budgets = [
   // reservation, the guard against a client that does not read and the duration limit, file name
   // sanitizing, and number-safe XLSX/CSV. Measured at 16.7 KB gzip.
   { label: "@datatablex/fastify (ESM)", file: "packages/fastify/dist/index.js", maxGzip: 19 * 1024 },
-  { label: "@datatablex/react (ESM)", file: "packages/react/dist/index.js", maxGzip: 18 * 1024 },
+  // Sized for the saved view (`saveView`/`resetView`, the `ViewStorage` contract with its
+  // localStorage default and the validation of a stored view) on top of `DataSource.peek` and the
+  // queued server export. Measured at 19.4 KB gzip.
+  { label: "@datatablex/react (ESM)", file: "packages/react/dist/index.js", maxGzip: 22 * 1024 },
   { label: "@datatablex/react/filter-model (ESM)", file: "packages/react/dist/filter-model.js", maxGzip: 7 * 1024 },
   { label: "@datatablex/react/excel (ESM)", file: "packages/react/dist/excel.js", maxGzip: 2 * 1024 },
   { label: "@datatablex/react/pdf (ESM)", file: "packages/react/dist/pdf.js", maxGzip: 2 * 1024 },
-  { label: "@datatablex/antd (ESM)", file: "packages/antd/dist/index.js", maxGzip: 24 * 1024 },
+  // Sized for the settings menu (row height, fit to width, save/reset), the round header
+  // buttons with the simple header mode, and `toolbarExtra`. Measured at 26.4 KB gzip.
+  { label: "@datatablex/antd (ESM)", file: "packages/antd/dist/index.js", maxGzip: 30 * 1024 },
   { label: "apps/example entry chunk", file: exampleEntryChunk(), maxGzip: 365 * 1024 },
 ];
 

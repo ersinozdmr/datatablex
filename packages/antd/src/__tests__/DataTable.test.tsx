@@ -321,7 +321,7 @@ describe("<DataTable> — column management and density", () => {
   });
 
   function TableWithInstance({ dataSource, columnManagement }: { dataSource: DataSource<WideRow>; columnManagement?: boolean }) {
-    const table = useDataTable({ dataSource, columns: wideColumns, rowKey: "id" });
+    const table = useDataTable({ dataSource, columns: wideColumns, rowKey: "id", density: "middle" });
     return (
       <>
         <button onClick={() => table.setColumnState(table.columnState.map((c) => (c.key === "name" ? { ...c, hidden: true } : c)))}>
@@ -858,7 +858,7 @@ describe("<DataTable> — hiding the selection column from column management", (
     await waitFor(() => expect(rowCheckboxCount(container)).toBe(rows.length));
   });
 
-  it("the hidden state persists with tableId; 'Reset View' brings the column back", async () => {
+  it("the hidden state is saved with the view; 'Reset View' brings the column back", async () => {
     const first = render(<SelectableManagedTable />);
     await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
 
@@ -866,6 +866,9 @@ describe("<DataTable> — hiding the selection column from column management", (
     await user.click(screen.getByText("Columns"));
     await user.click(screen.getByLabelText("Selection"));
     await waitFor(() => expect(rowCheckboxCount(first.container)).toBe(0));
+    await user.click(screen.getByTestId("settings-button"));
+    await user.click(await screen.findByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(window.localStorage.getItem(`datatablex:view:${TABLE_ID}`)).not.toBeNull());
     first.unmount();
 
     const second = render(<SelectableManagedTable />);

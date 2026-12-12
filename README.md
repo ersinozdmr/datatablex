@@ -13,10 +13,10 @@ A server-driven data table for React: a headless hook and Ant Design components 
 - **An allowlist, not a query builder.** Every field, operator and sort the client may use is declared on the endpoint. Anything else is rejected with a `400`, and endpoint limits (page size, filter depth and count, search length) are enforced.
 - **Sensitive fields.** A field marked `sensitive` cannot be searched, sorted or matched by substring, so its value cannot be recovered by probing with filters.
 - **Filters.** A filter bar with editors per column type, and an advanced builder for nested AND/OR groups.
-- **Columns.** Show, hide, reorder, resize and wrap columns; the layout is persisted per table.
+- **Columns.** Show, hide, reorder, resize, wrap and fit columns to the width; sort by several columns with Shift+click; save the view (columns, filters, sorting, row height) per table.
 - **URL sync.** Page, sorting, filters and search can live in the URL, through a built-in History API adapter or your router (examples for React Router and Next.js are in the docs of `@datatablex/react`).
 - **Export.** CSV, Excel and PDF, built in the browser or streamed from the server out of a single database snapshot.
-- **Headless or ready-made.** Use the `useDataTable` hook with your own UI, or the Ant Design `<DataTable>`. English and Turkish locales are included.
+- **Headless or ready-made.** Use the `useDataTable` hook with your own UI, or the Ant Design `<DataTable>`: a settings menu (row height, fit to width, save and reset the view), sort and menu buttons on the column headers or a simple sort-only header mode, and a toolbar where every built-in item can be turned off and your own components added. English and Turkish locales are included.
 
 ## Quick start
 

@@ -38,13 +38,19 @@ async function columnIndex(page: Page, title: string): Promise<number> {
   return index + 1;
 }
 
+/** Opens the header menu with the round "⋮" button that appears on hover. */
+async function openColumnMenu(page: Page, title: string) {
+  await page.locator(".ant-table-thead").getByText(title, { exact: true }).hover();
+  await page.getByRole("button", { name: `${title} column menu` }).click();
+}
+
 /**
  * With the filter bar open, "Filter" in the header menu opens the rule editor
  * for that field in the bar. If the field has a single rule, the editor of that
  * rule opens.
  */
 async function openFieldFilter(page: Page, title: string) {
-  await page.locator(".ant-table-thead").getByText(title, { exact: true }).click();
+  await openColumnMenu(page, title);
   await page.getByRole("menuitem", { name: /Filter/ }).click();
 }
 
@@ -271,7 +277,7 @@ test.describe("Access Logs — end to end on a real PostgreSQL", () => {
   test("a number column sorts ascending with the type-specific label and pagination moves to page 2", async ({ page }) => {
     await openTable(page);
     const header = page.locator(".ant-table-thead th", { hasText: "Ticket Price (₺)" });
-    await page.getByText("Ticket Price (₺)").click();
+    await openColumnMenu(page, "Ticket Price (₺)");
     await page.getByRole("menuitem", { name: /Sort/ }).click();
     await withQuery(page, () => page.getByText("Sort smallest to largest").click());
     await expect(header).toHaveAttribute("aria-sort", "ascending");

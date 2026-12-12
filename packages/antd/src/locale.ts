@@ -81,9 +81,37 @@ export interface DataTableLocale {
   /** Accessible name of a column's resize handle. */
   resizeHandle: (columnLabel: string) => string;
 
+  // Settings menu
+  /** Label of the settings button in the toolbar. */
+  settings: string;
+  /** Heading of the row density choice in the settings menu. */
+  density: string;
+  /** Narrow rows. */
+  densityCompact: string;
+  /** The default row height. */
+  densityDefault: string;
+  /** Wide rows. */
+  densityComfortable: string;
+  /** Action that resizes the columns so the table fits the available width. */
+  fitToWidth: string;
+  /** Action that saves the current view (columns, filters, sorting, density) for the next visit. */
+  saveView: string;
+  /** Shown after the view was saved. */
+  viewSaved: string;
+  /** Shown when the view could not be saved. */
+  viewSaveFailed: string;
+  /** Action that returns the table to its defaults and deletes the saved view. */
+  resetToDefaults: string;
+  /** Shown after the table was returned to its defaults. */
+  viewReset: string;
+
   // Column header menu
   /** Accessible name of the column header menu trigger. */
   columnMenu: (columnLabel: string) => string;
+  /** Accessible name of the header button that sorts by the column (ascending, descending, off in turn; Shift+click adds it to the current sort). */
+  sortColumn: (columnLabel: string) => string;
+  /** Shift+click would sort by more columns than the endpoint allows. */
+  sortLimit: (max: number) => string;
   /** Header menu item that opens the filter editor. */
   filter: string;
   /** Header menu item that opens the sort options. */
@@ -154,6 +182,8 @@ export interface DataTableLocale {
   exportBusy: string;
   /** The download has started. The file is in the browser's download list; on the server path, progress and cancellation are there too. */
   exportStarted: string;
+  /** The server accepted the export to produce it in the background; no download starts now. */
+  exportQueued: string;
   /** Label of the button that stops a long export (next to the menu button while an export runs). */
   cancelExport: string;
   /** Title and metadata of the PDF document. */
@@ -338,7 +368,21 @@ export const trTR: DataTableLocale = {
   resetView: "Görünümü Sıfırla",
   resizeHandle: (key) => `${key} kolon genişliği — ok tuşlarıyla ayarlayın`,
 
+  settings: "Ayarlar",
+  density: "Satır yüksekliği",
+  densityCompact: "Dar",
+  densityDefault: "Varsayılan",
+  densityComfortable: "Geniş",
+  fitToWidth: "Ekrana sığdır",
+  saveView: "Kaydet",
+  viewSaved: "Görünüm kaydedildi. Tablo bir sonraki açılışta bu ayarlarla açılacak.",
+  viewSaveFailed: "Görünüm kaydedilemedi.",
+  resetToDefaults: "Varsayılana sıfırla",
+  viewReset: "Tablo varsayılan ayarlara döndü.",
+
   columnMenu: (key) => `${key} kolon menüsü`,
+  sortColumn: (key) => `${key} kolonuna göre sırala`,
+  sortLimit: (max) => `En fazla ${max} kolona göre sıralanabilir.`,
   filter: "Filtrele",
   sort: "Sırala",
   sortOption: (direction) => `Sırala ${direction}`,
@@ -377,6 +421,7 @@ export const trTR: DataTableLocale = {
   exportRowLimitServer: (maxRows) => `Export en fazla ${maxRows.toLocaleString("tr-TR")} satır olabilir. Filtreleri daraltın.`,
   exportBusy: "Sunucu şu an başka dışa aktarımları hazırlıyor. Biraz sonra yeniden deneyin.",
   exportStarted: "İndirme başladı. Dosyayı tarayıcının indirmelerinde bulabilirsiniz.",
+  exportQueued: "Dışa aktarım sırada. Dosya hazır olunca size bildirilecek.",
   cancelExport: "İptal",
   exportDocumentTitle: "Dışa Aktarım",
   exportWaitForLoad: "Tablo yüklenirken bu sayfa dışa aktarılamaz.",
@@ -494,7 +539,21 @@ export const enUS: DataTableLocale = {
   resetView: "Reset View",
   resizeHandle: (key) => `${key} column width — adjust with arrow keys`,
 
+  settings: "Settings",
+  density: "Row height",
+  densityCompact: "Narrow",
+  densityDefault: "Default",
+  densityComfortable: "Wide",
+  fitToWidth: "Fit to width",
+  saveView: "Save",
+  viewSaved: "View saved. The table will open with these settings next time.",
+  viewSaveFailed: "The view could not be saved.",
+  resetToDefaults: "Reset to defaults",
+  viewReset: "The table is back to its defaults.",
+
   columnMenu: (key) => `${key} column menu`,
+  sortColumn: (key) => `Sort by ${key}`,
+  sortLimit: (max) => `You can sort by at most ${max} columns.`,
   filter: "Filter",
   sort: "Sort",
   sortOption: (direction) => `Sort ${direction}`,
@@ -533,6 +592,7 @@ export const enUS: DataTableLocale = {
   exportRowLimitServer: (maxRows) => `An export can contain at most ${maxRows.toLocaleString("en-US")} rows. Narrow the filters.`,
   exportBusy: "The server is busy with other exports. Try again in a moment.",
   exportStarted: "Download started. You can find the file in your browser's downloads.",
+  exportQueued: "The export is queued. You will be told when the file is ready.",
   cancelExport: "Cancel",
   exportDocumentTitle: "Export",
   exportWaitForLoad: "This page cannot be exported while the table is loading.",

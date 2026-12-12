@@ -46,6 +46,8 @@ export function AccessLogsList() {
 
 The `dataSource` and `columns` references must be stable (constant at module level, or wrapped in `useMemo`). On a screen that changes `dataSource` on purpose, pass `dataSourceKey`; a change of identity alone does not trigger a new query.
 
+A source that keeps a cache can implement `peek(query)` (experimental): a synchronous lookup that returns the result it already holds, or `undefined`. The table then shows those rows before the browser paints, so a screen the user returns to does not flash empty, and still calls `fetch` to refresh them without turning `loading` on. `reload()` never consults `peek`.
+
 For serverless prototypes and tests, `createLocalDataSource(rows, columns)` implements the same `DataSource` interface in memory. Its semantics are approximate: text matching and sorting are independent of locale, and limits are not applied. See the [`@datatablex/core` README](https://github.com/ersinozdmr/datatablex/blob/main/packages/core/README.md#queryinmemory-is-approximate) for the differences.
 
 When `createRestDataSource` is given a `metaEndpoint` (see `@datatablex/fastify`, "Meta route"), the table reads the backend's limits and field allowlist and only **narrows** itself with them: `maxSearchLength` and the chunk size of a selected-rows export cannot exceed the backend value; operators the backend does not allow are removed from the column (for example, a sensitive field that opens only `eq` offers only "equals"); sorting is turned off for a column the backend does not sort, and filtering is turned off for a column that has no operator left. By default the first query does not wait for the meta; when the meta arrives, the query is brought within the limits. With `awaitMeta: true` (or `{ timeoutMs }`) the first query waits for the meta, so a shared link opens with a single, already normalized request; if the meta cannot be read or the time (3 s by default) runs out, the table continues with the values given by hand. `createRestDataSource` fetches the meta once per instance (`dataSource.invalidateMeta()` empties the cache) and adds the `x-datatablex-protocol` header to every request; the meta of a server that reports a protocol we do not support is ignored. In development mode, columns that were turned off and a mismatch between `rowKey` and the backend `primaryKey` are reported as warnings.
@@ -78,11 +80,37 @@ const columns = [{ key: "status", title: "Status", type: "enum", filterable: tru
 - `createRestDataSource` fetches the list **once** per instance and field: reopening the same select does not produce a request. When the user or role changes, call `dataSource.invalidateMeta?.()` (it empties the options too) or `invalidateOptions?.(field)`, and change `dataSourceKey`.
 - `hasOptions` comes from the meta, so `metaEndpoint` (or your own `getMeta`) is required. On your own `DataSource`, implement `getOptions(field, { signal })`.
 
+### Density
+
+`density` sets the row height: `"mini"`, `"xsmall"` (the default), `"compact"`, `"small"`, `"middle"` or `"large"`. `headerDensity` sets the header row on its own and starts from `density` when omitted. Both are read on the first render; afterwards use `table.setDensity` and `table.setHeaderDensity`.
+
+### Saved views
+
+> **Experimental:** `saveView`, `resetView`, `savedView`, `DataTableView` and `viewStorage` may change during 0.x.
+
+Nothing the user changes is persisted by itself. `table.saveView()` stores the current view under `tableId`: the column state, the filters, the sorting, the page size and both densities. The table opens with it on the next mount; the first query already carries the saved filters. `table.resetView()` returns everything to the defaults of the options and deletes the saved view. `table.savedView` is the view the table opened with or last saved (`null` when there is none). A UI layer can keep its own values with `saveView({ extras })` and read them back from `savedView.extras`.
+
+A query in the URL (`syncWithUrl`) wins over the saved query; the saved columns and densities still apply. A view saved under another `schemaVersion` is ignored. A column record written by an earlier version, which saved every column change by itself, is read once as the saved view.
+
+Views are kept in localStorage by default (`localStorageViewStorage`). To keep them per user on a server, pass a `ViewStorage`; each method may return a promise, and the first query waits for `load`:
+
+```ts
+const viewStorage: ViewStorage = {
+  load: (tableId) => fetch(`/api/views/${tableId}`).then((r) => (r.ok ? r.json() : null)),
+  save: (tableId, view) =>
+    fetch(`/api/views/${tableId}`, { method: "PUT", body: JSON.stringify(view) }).then(
+      () => undefined,
+    ),
+  clear: (tableId) => fetch(`/api/views/${tableId}`, { method: "DELETE" }).then(() => undefined),
+};
+useDataTable({ dataSource, columns, rowKey: "id", tableId: "orders", viewStorage });
+```
+
 ### `TableInstance`
 
 > **Version policy:** if you implement `TableInstance` by hand (a mock, a test wrapper), new members are added only as _optional_ in minor releases, and `<DataTable>` tolerates their absence. `DataSource.requestExport`, `DocumentExporter` and `/filter-model` are **experimental** (their shape may change during 0.x). Details: [API stability](https://github.com/ersinozdmr/datatablex/blob/main/STABILITY.md).
 
-The `TableInstance` returned by `useDataTable` is memoized: it gets a new identity only when something it carries changes. It is a complete controller contract for interfaces outside the table as well: `table.columns` (the columns narrowed by the endpoint meta), `table.rowKey`, `table.tableId`, `table.limits` (`maxSearchLength`; `maxFilterCount`, `maxFilterDepth` and `maxInValues` when there is a meta, otherwise `null`) and `table.searchRevision`. If you write your own search box:
+The `TableInstance` returned by `useDataTable` is memoized: it gets a new identity only when something it carries changes. It is a complete controller contract for interfaces outside the table as well: `table.columns` (the columns narrowed by the endpoint meta), `table.rowKey`, `table.tableId`, `table.limits` (`maxSearchLength`; `maxFilterCount`, `maxFilterDepth`, `maxInValues` and `maxSortCount` when there is a meta, otherwise `null`) and `table.searchRevision`. If you write your own search box:
 
 ```tsx
 function ExternalSearch({ table }: { table: TableInstance<AccessLog> }) {
@@ -162,7 +190,7 @@ useDataTable({ ...options, syncWithUrl: true, urlParamPrefix: "logs" }); // seve
 - The URL is untrusted input: a malformed `f` is ignored, a field that cannot be sorted is dropped, the page and page size are corrected, and the table opens in every case. Corrected values are also cleaned from the URL without creating a history entry (`replace`). A filter outside the allowlist gets a 400 from the backend; the UI's clear-query action also clears the URL.
 - If `metaEndpoint` is given, the first query does not wait for the meta. When the meta arrives, the query is brought within the backend limits: the page size is clamped, sorting that the meta turned off is dropped, the search is shortened and the URL is corrected. If a query that went out before the meta got a 400 for this reason, the table recovers on its own.
 - If the adapter changes (for example a router adapter that is rebuilt on a route change), the URL of the new adapter is read and applied to the table.
-- Column state, density and selected rows are not written to the URL.
+- Column state, density and selected rows are not written to the URL; the column state and density are kept with the saved view instead (see "Saved views").
 - Applications that use a router pass a `UrlStateAdapter` (`get` / `set(params, { replace })` / `subscribe`); writing to `window.history` without the router knowing leaves its parameters stale. Keep the adapter stable with `useMemo`.
 
 ### React Router
@@ -255,7 +283,7 @@ Both templates were verified against real routers for these behaviors: applying 
 
 ## Export
 
-`table.exportData(format, scope?, { filename?, title? })` downloads the file and returns `"started"` or `"cancelled"`; `table.cancelExport()` stops it. For the toolbar menu, see [`@datatablex/antd`](https://www.npmjs.com/package/@datatablex/antd). There are two paths:
+`table.exportData(format, scope?, { filename?, title? })` downloads the file and returns `"started"`, `"queued"` or `"cancelled"`; `table.cancelExport()` stops it. For the toolbar menu, see [`@datatablex/antd`](https://www.npmjs.com/package/@datatablex/antd). There are two paths:
 
 **Server path (recommended).** If the source offers `requestExport` and the endpoint meta announces the format in `export.formats`, CSV, Excel and PDF are streamed on the server for all three scopes (see `@datatablex/fastify`, "Server export"):
 
@@ -277,7 +305,14 @@ await table.exportData("excel", "allFiltered"); // "started"
 
 - `isExporting` is true only until the ticket is obtained, and `exportProgress` is `null`; progress and cancellation are in the browser's download UI. `cancelExport()` aborts the ticket request.
 - The request carries the combination of the user's filters and the locked filters, the search and the sorting. `currentPage` sends the current page and page size, and `selected` sends the selected keys (without filter and search; `rowKey` must be the name of the backend `primaryKey`).
-- The field of the value shown is what is sent to the server (the string `accessor`, otherwise `field`); computed columns and columns that the endpoint does not open to export are skipped, with a warning in development mode. The cell format is the server's `export.formatter`; `exportValue` does not run on this path.
+- The field of the value shown is what is sent to the server (`exportField`, otherwise the string `accessor`, otherwise `field`); computed columns and columns that the endpoint does not open to export are skipped, with a warning in development mode. A column with a function `accessor` names its export field with `exportField`; it is never derived from `field` alone, so a masked column does not export the raw field:
+
+  ````ts
+  { key: "nationalId", accessor: (row) => mask(row.nationalId), exportField: "nationalIdMasked" }
+  ``` The cell format is the server's `export.formatter`; `exportValue` does not run on this path.
+  ````
+
+- **Queued export.** A custom `requestExport` (experimental) can answer `{ queued: true }` when its server produces the file in the background, for example through a job queue that emails a link. `exportData` then resolves with `"queued"` and no download starts; `<DataTable>` shows the `exportQueued` locale text.
 - The server ceiling of the format (`export.formats`) is checked against the known total before any request is sent; if it is exceeded, or if the server returns 413, the result is `ExportRowLimitError` (`source: "server"`). If the server is producing too many exports at once (429), the result is `ExportBusyError`.
 
 **Client path.** For sources with no server export (`createLocalDataSource`, an older server that does not announce tickets, a source without a meta), the file is produced in the browser. CSV is always available; Excel and PDF are enabled by adapters, which load their libraries dynamically themselves:

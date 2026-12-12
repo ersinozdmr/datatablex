@@ -51,7 +51,9 @@ const lastFilters = (queries: DataTableQuery[]) => queries[queries.length - 1]!.
 function Harness({ source, filterBar = true, onTable }: { source: DataSource<Row>; filterBar?: boolean | FilterBarOptions; onTable?: (t: TableInstance<Row>) => void }) {
   const table = useDataTable({ dataSource: source, columns, rowKey: "id" });
   onTable?.(table);
-  return <DataTable table={table} filterBar={filterBar} />;
+  // These tests drive the "Add filter" button, which is hidden by default.
+  const options = filterBar === true ? { addButton: true } : filterBar === false ? false : { addButton: true, ...filterBar };
+  return <DataTable table={table} filterBar={options} />;
 }
 
 async function renderBar(props: { filterBar?: boolean | FilterBarOptions } = {}) {

@@ -6,6 +6,7 @@
 export type {
   ColumnOptionsState,
   ColumnState,
+  DataTableView,
   Density,
   ExportFormat,
   ExportOutcome,
@@ -15,9 +16,11 @@ export type {
   TableLimits,
   UrlStateAdapter,
   UseDataTableOptions,
+  ViewStorage,
 } from "./types.js";
 export { createHistoryAdapter } from "./state/historyAdapter.js";
 export { useDataTable } from "./state/useDataTable.js";
+export { localStorageViewStorage } from "./state/viewStorage.js";
 export { createLocalDataSource } from "./query/createLocalDataSource.js";
 export type { RestDataSourceOptions } from "./query/createRestDataSource.js";
 export { DataTableRequestError, createRestDataSource, isDataTableRequestError } from "./query/createRestDataSource.js";

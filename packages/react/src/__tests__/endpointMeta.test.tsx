@@ -144,7 +144,7 @@ describe("useDataTable — endpoint meta", () => {
 
     await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("The endpoint meta could not be read"), expect.any(Error)));
     expect(result.current.error).toBeNull();
-    expect(result.current.limits).toEqual({ maxSearchLength: 200, maxFilterCount: null, maxFilterDepth: null, maxInValues: null });
+    expect(result.current.limits).toEqual({ maxSearchLength: 200, maxFilterCount: null, maxFilterDepth: null, maxInValues: null, maxSortCount: null });
     expect(result.current.columns).toBe(columns);
   });
 

@@ -23,6 +23,9 @@ Marked `@experimental`. The shape may change even in a patch release while the p
 - **Server-side export requests:** `DataSource.requestExport`, `DataTableExportRequest`, `DataTableExportTicket`, `DataTableExportDownload`, and the `ticketStore` and `onExport` parts of the `export` block. These may change when a job queue is introduced.
 - **The `@datatablex/react/filter-model` subpath.** Its only consumer is `@datatablex/antd`; it has not been validated against a second UI kit.
 - **`DocumentExporter`.**
+- **Cached first paint:** `DataSource.peek`.
+- **Saved views:** `TableInstance.saveView`, `TableInstance.resetView`, `TableInstance.savedView`, `DataTableView`, `ViewStorage`, `localStorageViewStorage` and the `viewStorage` option.
+- **Queued server export:** the `{ queued: true }` answer of `DataSource.requestExport` and the `"queued"` outcome of `exportData`.
 - **Server-provided enum options:** `FieldConfig.options`, `FieldConfig.maxOptions`, `handler.options`, `DataTableFieldOption`, `DataTableFieldOptions`, `isDataTableFieldOptions`, the `hasOptions` meta flag, `DataSource.getOptions`, `DataSource.invalidateOptions`, `RestDataSourceOptions.optionsEndpoint`, `ReactDataTableColumn.optionsState`, `TableInstance.loadOptions`.
 
 ### Internal

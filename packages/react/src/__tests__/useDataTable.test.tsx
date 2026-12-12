@@ -349,7 +349,7 @@ describe("useDataTable — column state and density", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("with tableId, setColumnState writes to localStorage; a new mount reads the same record", async () => {
+  it("with tableId, setColumnState alone persists nothing; saveView() stores it and a new mount reads it", async () => {
     const dataSource = createLocalDataSource(makeRows(3), columns);
     const { result, unmount } = renderHook(() =>
       useDataTable({ dataSource, columns, rowKey: "id", tableId: "acc-logs" }),
@@ -364,6 +364,8 @@ describe("useDataTable — column state and density", () => {
       ]),
     );
     expect(result.current.columnState.find((c) => c.key === "name")).toMatchObject({ hidden: true, order: 0 });
+    expect(window.localStorage.length).toBe(0);
+    await act(() => result.current.saveView!());
     unmount();
 
     const { result: second } = renderHook(() =>
@@ -379,6 +381,7 @@ describe("useDataTable — column state and density", () => {
     );
     await waitFor(() => expect(first.current.loading).toBe(false));
     act(() => first.current.setColumnState(first.current.columnState.map((c) => ({ ...c, hidden: true }))));
+    await act(() => first.current.saveView!());
     unmount();
 
     const { result: second } = renderHook(() =>
@@ -405,7 +408,7 @@ describe("useDataTable — column state and density", () => {
     expect(result.current.columnState.filter((c) => !c.hidden)).toHaveLength(1);
   });
 
-  it("resetColumns() deletes the saved state and returns to the default in the columns prop", async () => {
+  it("resetColumns() returns to the default in the columns prop and keeps the saved view", async () => {
     const dataSource = createLocalDataSource(makeRows(3), columns);
     const { result } = renderHook(() =>
       useDataTable({ dataSource, columns, rowKey: "id", tableId: "acc-logs-reset" }),
@@ -418,9 +421,10 @@ describe("useDataTable — column state and density", () => {
     expect(result.current.columnState.find((c) => c.order === 0)?.hidden).toBe(false);
     expect(result.current.columnState.filter((c) => c.hidden)).toHaveLength(result.current.columnState.length - 1);
 
+    await act(() => result.current.saveView!());
     act(() => result.current.resetColumns());
     expect(result.current.columnState.every((c) => !c.hidden)).toBe(true);
-    expect(window.localStorage.getItem("datatablex:columns:acc-logs-reset")).toBeNull();
+    expect(window.localStorage.getItem("datatablex:view:acc-logs-reset")).not.toBeNull();
   });
 
   it("reset() resets the query state but does NOT touch columnState/density", async () => {
@@ -440,10 +444,10 @@ describe("useDataTable — column state and density", () => {
     expect(result.current.density).toBe("small");
   });
 
-  it("density defaults to 'middle' and can be changed with setDensity", async () => {
+  it("density defaults to 'xsmall' and can be changed with setDensity", async () => {
     const dataSource = createLocalDataSource(makeRows(3), columns);
     const { result } = renderHook(() => useDataTable({ dataSource, columns, rowKey: "id" }));
-    expect(result.current.density).toBe("middle");
+    expect(result.current.density).toBe("xsmall");
 
     act(() => result.current.setDensity("small"));
     expect(result.current.density).toBe("small");
@@ -548,6 +552,7 @@ describe("useDataTable — column state and density", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     act(() => result.current.setColumnState(result.current.columnState.map((c) => (c.key === "name" ? { ...c, hidden: true } : c))));
     expect(result.current.columnState.find((c) => c.key === "name")).toMatchObject({ hidden: true });
+    await act(() => result.current.saveView!());
 
     // There is no record for "table-b" yet, so it returns to the default (the old "table-a" state does not leak).
     rerender({ tableId: "table-b" });
