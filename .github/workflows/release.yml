@@ -7,6 +7,10 @@ name: Release
 # identity to npm with a short-lived OIDC token, so no npm token is stored in this repository. Each package
 # names this workflow file as its trusted publisher in its settings on npmjs.com. npm attaches a provenance
 # statement to a package published this way from a public repository.
+#
+# The "next" dist-tag exists only while a release candidate is out. A "latest" release removes it, so that
+# "next" never points to a version older than "latest". This uses the same OIDC credentials, which needs
+# "Allow npm dist-tag" turned on in each package's trusted publisher settings on npmjs.com.
 on:
   workflow_dispatch:
     inputs:
@@ -67,3 +71,16 @@ jobs:
 
       - name: Push the version tags
         run: git push origin --tags
+
+      - name: Remove the "next" dist-tag after a stable release
+        if: inputs.tag == 'latest'
+        # The packages are already published at this point, so a failure here does not fail the release: it is
+        # reported as a warning, and the tag can be removed by hand with `npm dist-tag rm <package> next`.
+        run: |
+          for dir in packages/*/; do
+            name=$(node -p "require('./${dir}package.json').name")
+            if [ -n "$(npm view "$name" dist-tags.next)" ]; then
+              npm dist-tag rm "$name" next \
+                || echo "::warning::Could not remove the \"next\" dist-tag of $name. Is \"Allow npm dist-tag\" on in its trusted publisher settings?"
+            fi
+          done

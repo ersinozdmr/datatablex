@@ -45,6 +45,11 @@ export function urlKeys(prefix?: string) {
   return { page: key("page"), pageSize: key("pageSize"), sort: key("sort"), search: key("search"), filters: key("f") };
 }
 
+/** Whether the URL carries any parameter of the table; a URL without one leaves the saved view in effect. */
+export function hasUrlState(params: URLSearchParams, prefix?: string): boolean {
+  return Object.values(urlKeys(prefix)).some((key) => params.has(key));
+}
+
 function positiveInt(raw: string | null): number | null {
   if (raw === null || !/^\d+$/.test(raw)) return null;
   const value = Number(raw);

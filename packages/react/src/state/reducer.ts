@@ -66,6 +66,8 @@ export interface QueryLimits {
   maxSearchLength: number;
   /** The fields that can be sorted; sorting on any other field is dropped. */
   sortableFields: ReadonlySet<string>;
+  /** The most sorted columns allowed; the ones after it are dropped. No cap when it is not given. */
+  maxSortCount?: number;
 }
 
 /** The actions `dataTableReducer` accepts. */
@@ -83,6 +85,7 @@ export type DataTableAction<T> =
       filters: FilterGroup | null;
       search: string;
     }
+  | { type: "APPLY_VIEW"; filters?: FilterGroup | null; sorting?: Sort[]; pageSize?: number }
   | { type: "NORMALIZE_QUERY"; limits: QueryLimits }
   | { type: "SET_SELECTED_ROW_KEYS"; keys: Key[] }
   | { type: "RELOAD" }
@@ -123,6 +126,15 @@ export function dataTableReducer<T>(
         search: action.search,
         searchVersion: state.searchVersion + 1,
       };
+    case "APPLY_VIEW":
+      // A saved view: only the parts it carries are applied, in ONE step, on page 1.
+      return {
+        ...state,
+        page: 1,
+        filters: action.filters !== undefined ? action.filters : state.filters,
+        sorting: action.sorting ?? state.sorting,
+        pageSize: action.pageSize ?? state.pageSize,
+      };
     case "NORMALIZE_QUERY": {
       // When the endpoint meta arrives (or changes), the current query is
       // pulled into the new limits: a sorting that was set up from the URL or
@@ -131,9 +143,10 @@ export function dataTableReducer<T>(
       // changes, the SAME state is returned, so there is no needless render or
       // new query. Filters are not pruned (the same principle as the URL
       // design); the whitelist is the backend's job.
-      const { maxPageSize, maxSearchLength, sortableFields } = action.limits;
+      const { maxPageSize, maxSearchLength, sortableFields, maxSortCount } = action.limits;
       const pageSize = maxPageSize ? Math.min(state.pageSize, maxPageSize) : state.pageSize;
-      const sorting = state.sorting.filter((s) => sortableFields.has(s.field));
+      const sortable = state.sorting.filter((s) => sortableFields.has(s.field));
+      const sorting = maxSortCount && sortable.length > maxSortCount ? sortable.slice(0, maxSortCount) : sortable;
       const search = state.search.slice(0, maxSearchLength);
       const sortingChanged = sorting.length !== state.sorting.length;
       if (pageSize === state.pageSize && !sortingChanged && search === state.search) return state;

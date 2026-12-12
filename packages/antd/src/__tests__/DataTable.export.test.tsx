@@ -109,6 +109,20 @@ describe("<DataTable export> — server export", () => {
     expect(requestExport).not.toHaveBeenCalled();
   });
 
+  it("a queued export shows the queued notice and starts no download", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const requestExport = vi.fn(async () => ({ queued: true as const }));
+    render(<DataTable dataSource={serverSource(requestExport)} columns={columns} rowKey="id" export={exportDefinition} />);
+    await waitFor(() => expect(screen.getByText("Ada")).toBeInTheDocument());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Export/ }));
+    await user.click(await screen.findByRole("button", { name: /CSV/ }));
+    expect(await screen.findByText("The export is queued. You will be told when the file is ready.")).toBeInTheDocument();
+    expect(requestExport).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it("a warning is shown when the server is busy (429)", async () => {
     const requestExport = vi.fn(async () => {
       throw new DataTableRequestError("busy", 429, { error: "Too Many Exports", maxConcurrent: 4 });

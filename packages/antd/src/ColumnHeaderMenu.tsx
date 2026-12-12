@@ -1,15 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Button, Divider, Popover, Space, Typography, theme } from "antd";
 import type { Density, ReactDataTableColumn } from "@datatablex/react";
 import { cellPadding } from "./density.js";
-import { ChevronRightIcon, CloseIcon, FilterIcon, SortAscIcon, SortDescIcon, SortIcon, WrapIcon } from "./icons.js";
+import { ChevronRightIcon, CloseIcon, FilterIcon, HeaderMoreIcon, HeaderSortAscIcon, HeaderSortDescIcon, SortAscIcon, SortDescIcon, SortIcon, WrapIcon } from "./icons.js";
 import { enUS, useDataTableLocale } from "./locale.js";
 import type { DataTableLocale } from "./locale.js";
 import { columnLabel } from "./ruleEditor.js";
 
 /** Sort direction of a column in the header menu: `undefined` means the column is not sorted. */
 export type SortDirection = "ascend" | "descend" | undefined;
+
+/**
+ * How the column headers behave (see `DataTableProps.headerMode`).
+ * `"standard"`: on hover a round sort button appears right after the title and
+ * a round menu button at the right end. `"simple"`: the whole header sorts, there is no menu.
+ */
+export type HeaderMode = "standard" | "simple";
+
+/** The direction after `current` in the header sort cycle: ascending, descending, off. */
+export function nextSortDirection(current: SortDirection): SortDirection {
+  return current === undefined ? "ascend" : current === "ascend" ? "descend" : undefined;
+}
 
 /** Props of {@link ColumnHeaderMenu}. */
 export interface ColumnHeaderMenuProps<T> {
@@ -25,10 +37,26 @@ export interface ColumnHeaderMenuProps<T> {
   wrap: boolean;
   /** Density of the table. The padding is taken from the `<th>` (see `cellPadding` in `density.ts`) and re-applied here so the trigger looks consistent at every size. */
   density: Density;
+  /**
+   * `"standard"` shows the sort and menu buttons; `"simple"` turns the whole
+   * header into a sort button and offers no menu.
+   *
+   * @default "standard"
+   */
+  mode?: HeaderMode;
   /** Called with the chosen direction, or `undefined` when the sort is removed. */
   onSortChange: (direction: SortDirection) => void;
   /** Called when the user toggles content wrapping for the column. */
   onWrapToggle: () => void;
+  /**
+   * Called by the header sort button (and the whole header in simple mode).
+   * `additive` is `true` for a Shift+click, which adds the column to the
+   * current sorting instead of replacing it. Without it the button calls
+   * `onSortChange` with the next direction.
+   */
+  onSortToggle?: (additive: boolean) => void;
+  /** The 1-based position of the column in a multi-column sort; shown next to the arrow. */
+  sortIndex?: number;
   /**
    * When provided, the menu shows a "Filter" row: it closes the menu and opens
    * the rule editor for this column's field in the filter bar. The filter bar
@@ -137,7 +165,10 @@ export function ColumnHeaderMenu<T>({
   sortDirection,
   wrap,
   density,
+  mode = "standard",
   onSortChange,
+  onSortToggle,
+  sortIndex,
   onWrapToggle,
   onFilterShortcut,
 }: ColumnHeaderMenuProps<T>) {
@@ -145,6 +176,10 @@ export function ColumnHeaderMenu<T>({
   const locale = useDataTableLocale();
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // Simple mode: the badge of the whole-header button is highlighted on hover,
+  // and not again after a click until the pointer leaves the header.
+  const [headerPressed, setHeaderPressed] = useState(false);
   const [view, setView] = useState<MenuView>("menu");
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -285,73 +320,257 @@ export function ColumnHeaderMenu<T>({
     </Space>
   );
 
-  return (
-    <Popover
-      trigger="click"
-      open={open}
-      onOpenChange={handleOpenChange}
-      placement="bottomLeft"
-      content={
-        <div
-          ref={panelRef}
-          style={{ display: "flex", alignItems: "stretch" }}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={handleKeyDown}
-        >
-          <div role="menu" aria-label={locale.columnMenu(columnLabel(column))} style={{ minWidth: 200 }}>
-            {menuPanel}
-          </div>
-          {view !== "menu" ? (
-            <div
-              ref={submenuRef}
-              role="menu"
-              aria-label={locale.sort}
-              style={{ minWidth: 220, marginInlineStart: 4, paddingInlineStart: 4, borderInlineStart: `1px solid ${token.colorSplit}` }}
-            >
-              {sortPanel}
-            </div>
-          ) : null}
-        </div>
-      }
+  const label = columnLabel(column);
+  // The buttons are always in the DOM (so they stay in the tab order) and are
+  // only faded out: they show on hover, on keyboard focus and while the menu is
+  // open; the sort button stays visible while the column is sorted, as the
+  // indicator of the direction.
+  const active = hovered || focused || open;
+  const cycleSort = (e: { shiftKey: boolean }) => {
+    if (onSortToggle) onSortToggle(e.shiftKey);
+    else onSortChange(nextSortDirection(sortDirection));
+  };
+  // A Shift+click would otherwise select the header text up to the last click.
+  const preventShiftSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => {
+    if (e.shiftKey) e.preventDefault();
+  };
+  const sortButton = sortable ? (
+    <RoundButton
+      testId={`column-sort-${column.key}`}
+      kind="sort"
+      ariaLabel={locale.sortColumn(label)}
+      visible={active || sortDirection !== undefined}
+      emphasized={sortDirection !== undefined}
+      // In simple mode the whole header is the button; a nested button would be invalid HTML.
+      decorative={mode === "simple"}
+      highlighted={mode === "simple" ? hovered && !headerPressed : undefined}
+      onClick={mode === "simple" ? undefined : cycleSort}
+      onMouseDown={mode === "simple" ? undefined : preventShiftSelection}
     >
-      <button
-        type="button"
-        data-testid={`column-header-trigger-${column.key}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        style={{
-          // Same background tone as the row hover (`token.controlItemBgHover`).
-          // The click target (button `width`/`height: 100%`) covers the whole
-          // cell, not only the header text. The `<th>`'s own padding is reduced
-          // to 0 through `onHeaderCell` (see `DataTable.tsx`); the padding is
-          // moved onto the button here with `cellPadding`, so `width`/`height:
-          // 100%` also covers the area the padding occupies. Because `th` does
-          // not carry `position: relative`, in-flow `100%` sizing is used
-          // instead of `absolute`.
-          background: hovered || open ? token.controlItemBgHover : "transparent",
-          border: "none",
-          width: "100%",
-          height: "100%",
-          boxSizing: "border-box",
-          padding: cellPadding(token, density),
-          // The `<th>` cell is `overflow: visible` for the resize handle (see
-          // `ResizableTitle`), so header text that overflows in `ellipsis`
-          // columns is clipped here.
-          overflow: "hidden",
-          font: "inherit",
-          color: "inherit",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          transition: "background-color 0.15s",
-        }}
+      {sortDirection === "descend" ? <HeaderSortDescIcon /> : <HeaderSortAscIcon />}
+    </RoundButton>
+  ) : null;
+  const sortIndexNode =
+    sortIndex !== undefined && sortDirection !== undefined ? (
+      <span
+        data-testid={`column-sort-index-${column.key}`}
+        aria-hidden="true"
+        className={`${HEADER_BUTTON_CLASS}-index`}
+        style={{ flex: "none", fontSize: 11, lineHeight: 1, marginInlineStart: -4, color: `var(--dtx-header-icon-active-color, ${token.colorPrimary})` }}
       >
-        {title}
-        {sortDirection ? <span aria-hidden="true">{sortDirection === "ascend" ? "↑" : "↓"}</span> : null}
+        {sortIndex}
+      </span>
+    ) : null;
+  // The title starts at the same left edge as the cell content; the sort arrow
+  // follows the text, and the menu button is pushed to the right end.
+  const titleNode = <span style={{ flex: "0 1 auto", minWidth: 0, overflow: "hidden", textAlign: "start" }}>{title}</span>;
+  const containerStyle: CSSProperties = {
+    // Same background tone as the row hover (`token.controlItemBgHover`). The
+    // area covers the whole cell: the `<th>`'s own padding is reduced to 0
+    // through `onHeaderCell` (see `DataTable.tsx`) and moved here with
+    // `cellPadding`, so `width`/`height: 100%` also covers the padding.
+    background: active ? token.controlItemBgHover : "transparent",
+    border: "none",
+    width: "100%",
+    height: "100%",
+    boxSizing: "border-box",
+    padding: cellPadding(token, density),
+    // The `<th>` cell is `overflow: visible` for the resize handle (see
+    // `ResizableTitle`), so header text that overflows in `ellipsis` columns is
+    // clipped here.
+    overflow: "hidden",
+    font: "inherit",
+    color: "inherit",
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    transition: "background-color 0.15s",
+  };
+  const hoverHandlers = {
+    onMouseEnter: () => setHovered(true),
+    onMouseLeave: () => {
+      setHovered(false);
+      setHeaderPressed(false);
+    },
+    onFocus: () => setFocused(true),
+    onBlur: (e: { currentTarget: Element; relatedTarget: Element | null }) => {
+      if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) setFocused(false);
+    },
+  };
+
+  if (mode === "simple") {
+    if (!sortable) {
+      return (
+        <div data-testid={`column-header-${column.key}`} style={containerStyle}>
+          {titleNode}
+        </div>
+      );
+    }
+    return (
+      <button type="button" data-testid={`column-header-sort-${column.key}`} aria-label={locale.sortColumn(label)} onClick={(e) => {
+          cycleSort(e);
+          setHeaderPressed(true);
+        }}
+        onMouseDown={preventShiftSelection}
+        {...hoverHandlers} style={{ ...containerStyle, cursor: "pointer" }}>
+        {titleNode}
+        {sortButton}
+        {sortIndexNode}
       </button>
-    </Popover>
+    );
+  }
+
+  return (
+    <div data-testid={`column-header-${column.key}`} {...hoverHandlers} style={containerStyle}>
+      {titleNode}
+      {sortButton}
+      {sortIndexNode}
+      <Popover
+        trigger="click"
+        open={open}
+        onOpenChange={handleOpenChange}
+        placement="bottomRight"
+        content={
+          <div
+            ref={panelRef}
+            style={{ display: "flex", alignItems: "stretch" }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={handleKeyDown}
+          >
+            <div role="menu" aria-label={locale.columnMenu(label)} style={{ minWidth: 200 }}>
+              {menuPanel}
+            </div>
+            {view !== "menu" ? (
+              <div
+                ref={submenuRef}
+                role="menu"
+                aria-label={locale.sort}
+                style={{ minWidth: 220, marginInlineStart: 4, paddingInlineStart: 4, borderInlineStart: `1px solid ${token.colorSplit}` }}
+              >
+                {sortPanel}
+              </div>
+            ) : null}
+          </div>
+        }
+      >
+        <RoundButton
+          testId={`column-header-trigger-${column.key}`}
+          kind="menu"
+          ariaLabel={locale.columnMenu(label)}
+          visible={active}
+          haspopup
+          expanded={open}
+          // Keeps clear of the resize handle at the right edge of the cell.
+          style={{ marginInlineStart: "auto", marginInlineEnd: 4 }}
+        >
+          <HeaderMoreIcon />
+        </RoundButton>
+      </Popover>
+    </div>
   );
 }
+
+/**
+ * The class of the round header buttons, with the modifiers `--sort`, `--menu`,
+ * `--active` (the column is sorted) and `--hover` (the background shows). Their
+ * colors come from CSS variables, with the theme tokens as fallback:
+ *
+ * - `--dtx-header-icon-color`: the icon (`colorTextSecondary`)
+ * - `--dtx-header-icon-active-color`: the arrow of a sorted column (`colorPrimary`)
+ * - `--dtx-header-button-hover-bg`: the round background on hover (`colorFillSecondary`)
+ */
+export const HEADER_BUTTON_CLASS = "dtx-header-button";
+
+interface RoundButtonProps extends Omit<HTMLAttributes<HTMLElement>, "style" | "children"> {
+  testId: string;
+  /** Which header button this is; it gives the `dtx-header-button--sort` or `--menu` class. */
+  kind: "sort" | "menu";
+  ariaLabel: string;
+  visible: boolean;
+  emphasized?: boolean;
+  /** Rendered as a plain `<span>` without a role, when the button would sit inside another button. */
+  decorative?: boolean;
+  /** For a decorative badge: whether its round background shows (its parent button tracks the pointer). */
+  highlighted?: boolean;
+  haspopup?: boolean;
+  expanded?: boolean;
+  style?: CSSProperties;
+  children: ReactNode;
+}
+
+/**
+ * The round header button: an icon with a round `colorFillSecondary`
+ * background while the pointer is on it (not after a click). A hidden button
+ * is only transparent, so it keeps its place (the title does not
+ * shift when it appears) and stays reachable with the keyboard. It forwards
+ * its ref and the remaining props, because a `Popover` trigger injects both.
+ */
+const RoundButton = forwardRef<HTMLButtonElement, RoundButtonProps>(function RoundButton(
+  { testId, kind, ariaLabel, visible, emphasized, decorative, highlighted, haspopup, expanded, style, children, ...rest },
+  ref,
+) {
+  const { token } = theme.useToken();
+  // The round background shows only while the pointer is on the button itself,
+  // so it reads as a button; after a click it goes away until the pointer leaves.
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const showBackground = decorative ? Boolean(highlighted) : hovered && !pressed;
+  const className = [HEADER_BUTTON_CLASS, `${HEADER_BUTTON_CLASS}--${kind}`, emphasized ? `${HEADER_BUTTON_CLASS}--active` : null, showBackground ? `${HEADER_BUTTON_CLASS}--hover` : null]
+    .filter(Boolean)
+    .join(" ");
+  const shared: CSSProperties = {
+    flex: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 22,
+    height: 22,
+    padding: 0,
+    border: "none",
+    borderRadius: "50%",
+    // The colors read CSS variables first, so an app can restyle only these
+    // buttons (see `HEADER_BUTTON_CLASS`); the theme tokens are the fallback.
+    background: showBackground ? `var(--dtx-header-button-hover-bg, ${token.colorFillSecondary})` : "transparent",
+    color: emphasized ? `var(--dtx-header-icon-active-color, ${token.colorPrimary})` : `var(--dtx-header-icon-color, ${token.colorTextSecondary})`,
+    fontSize: 16,
+    opacity: visible ? 1 : 0,
+    transition: "opacity 0.15s, background-color 0.15s",
+    ...style,
+  };
+  if (decorative) {
+    return (
+      <span aria-hidden="true" data-testid={testId} className={className} style={shared}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <button
+      {...rest}
+      ref={ref}
+      type="button"
+      data-testid={testId}
+      className={rest.className ? `${className} ${rest.className}` : className}
+      aria-label={ariaLabel}
+      aria-haspopup={haspopup ? "menu" : undefined}
+      aria-expanded={haspopup ? Boolean(expanded) : undefined}
+      // The handlers a `Popover` trigger injects through `rest` keep running.
+      onMouseEnter={(e) => {
+        setHovered(true);
+        rest.onMouseEnter?.(e);
+      }}
+      onMouseLeave={(e) => {
+        setHovered(false);
+        setPressed(false);
+        rest.onMouseLeave?.(e);
+      }}
+      onClick={(e) => {
+        setPressed(true);
+        rest.onClick?.(e);
+      }}
+      style={{ ...shared, cursor: "pointer" }}
+    >
+      {children}
+    </button>
+  );
+});

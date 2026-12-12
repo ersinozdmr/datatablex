@@ -100,6 +100,20 @@ export interface DataSource<T> {
   /** Fetches one page of records for `query`; `options.signal` aborts the request. */
   fetch(query: DataTableQuery, options?: { signal?: AbortSignal }): Promise<DataTableResult<T>>;
   /**
+   * A synchronous look into a cache the source keeps: the result of `query`
+   * when the source already holds it, otherwise `undefined`. When it returns a
+   * result, the table shows those rows at once, before the browser paints, so a
+   * screen the user comes back to does not flash empty. `fetch` is still called
+   * for the same query and replaces the rows; `loading` stays `false` during
+   * that refresh, because the rows on screen already belong to the query. It is
+   * not consulted for `reload()`, which always waits for `fetch`. The source
+   * decides what is fresh enough to return. Optional; without it the table
+   * starts empty and shows the rows when `fetch` resolves.
+   *
+   * @experimental May change in any release while the package is in 0.x.
+   */
+  peek?(query: DataTableQuery): DataTableResult<T> | undefined;
+  /**
    * The endpoint's limits and field metadata. Optional; if it is not
    * implemented or it rejects, the client falls back to its own defaults.
    */
@@ -127,11 +141,14 @@ export interface DataSource<T> {
    * Server-side export: obtains a ticket and returns the address from which the
    * browser's own download fetches the file; the file never enters browser
    * memory. When it exists and the meta declares the format in
-   * `export.formats`, `exportData` uses it for all three scopes.
+   * `export.formats`, `exportData` uses it for all three scopes. A source whose
+   * server produces large files in the background returns
+   * `DataTableExportQueued` instead: no download starts and `exportData`
+   * resolves with `"queued"`.
    *
    * @experimental May change in any release while the package is in 0.x.
    */
-  requestExport?(request: DataTableExportRequest, options?: { signal?: AbortSignal }): Promise<DataTableExportDownload>;
+  requestExport?(request: DataTableExportRequest, options?: { signal?: AbortSignal }): Promise<DataTableExportDownload | DataTableExportQueued>;
 }
 
 /** The validation category of a backend field; the same as `FieldType` in `@datatablex/fastify`. */
@@ -357,6 +374,19 @@ export interface DataTableExportTicket {
 export interface DataTableExportDownload extends DataTableExportTicket {
   /** `GET <export>/download?ticket=…`; single-use. */
   downloadUrl: string;
+}
+
+/**
+ * The result of `DataSource.requestExport` when the server does not stream the
+ * file now but produces it in the background (for example in a job queue) and
+ * hands it over in its own way (a notification, a list of finished files). No
+ * download starts; `exportData` resolves with `"queued"`.
+ *
+ * @experimental May change in any release while the package is in 0.x.
+ */
+export interface DataTableExportQueued {
+  /** Marks the export as accepted for background production. */
+  queued: true;
 }
 
 /** The formats the server can produce by streaming. */

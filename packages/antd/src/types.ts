@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ExportDefinition } from "@datatablex/core";
-import type { TableInstance, UseDataTableOptions } from "@datatablex/react";
+import type { Density, TableInstance, UseDataTableOptions } from "@datatablex/react";
+import type { HeaderMode } from "./ColumnHeaderMenu.js";
 import type { DataTableLocale } from "./locale.js";
 
 /** Options of `DataTableProps.filterBar`. */
@@ -34,10 +35,62 @@ export interface FilterBarOptions {
    * @default 50
    */
   maxRules?: number;
+  /**
+   * Show the "Add filter" button in the bar. It is hidden by default: rules
+   * are added from the "Filter" row of the column header menu, and the bar
+   * shows the active rules as chips.
+   *
+   * @default false
+   */
+  addButton?: boolean;
+}
+
+/** Options of `DataTableProps.settings`; each item of the settings menu can be turned off. */
+export interface SettingsOptions {
+  /**
+   * The row height choice. It sets both the body and the header density.
+   * `true` offers narrow (`"mini"`), default (`"xsmall"`) and wide
+   * (`"compact"`); an array offers your own densities and labels, in that
+   * order; `false` hides the choice.
+   *
+   * @default true
+   * @example
+   * ```tsx
+   * settings={{ density: [
+   *   { value: "xsmall", label: "Dense" },
+   *   { value: "middle", label: "Normal" },
+   *   { value: "large", label: "Roomy" },
+   * ] }}
+   * ```
+   */
+  density?: boolean | ReadonlyArray<{ value: Density; label: ReactNode }>;
+  /**
+   * "Fit to width": resizes the visible columns proportionally so that the
+   * table fits the width available to it, without horizontal overflow.
+   *
+   * @default true
+   */
+  fitToWidth?: boolean;
+  /**
+   * "Save": stores the current view (column widths, order and visibility,
+   * filters, sorting, page size, row height) through `table.saveView()`; the
+   * table opens with it on the next visit. Shown only when the table has a
+   * `tableId`.
+   *
+   * @default true
+   */
+  save?: boolean;
+  /**
+   * "Reset to defaults": returns everything to the defaults of the options and
+   * deletes the saved view.
+   *
+   * @default true
+   */
+  reset?: boolean;
 }
 
 /** Props shared by both forms of `DataTableProps`. */
-export interface DataTableCommonProps {
+export interface DataTableCommonProps<T = unknown> {
   /**
    * Show the search box in the toolbar.
    *
@@ -102,6 +155,44 @@ export interface DataTableCommonProps {
    * @default true when a column is filterable or a locked filter exists
    */
   filterBar?: boolean | FilterBarOptions;
+  /**
+   * How the column headers behave.
+   *
+   * - `"standard"`: hovering a header shows a round sort button right after
+   *   the title (ascending, descending, off in turn) and a round menu button at
+   *   its right end (filter, sort, wrap). The title keeps the left edge of the
+   *   cell content.
+   * - `"simple"`: clicking anywhere on a header sorts by it (ascending,
+   *   descending, off in turn) and there is no header menu; filtering is off,
+   *   so the filter bar is not shown either.
+   *
+   * @default "simple" when `filterBar` is `false`, otherwise "standard"
+   */
+  headerMode?: HeaderMode;
+  /**
+   * The settings button in the toolbar: row height, fit to width, save and
+   * reset. `false` hides it; an object turns individual items off.
+   *
+   * @default true
+   */
+  settings?: boolean | SettingsOptions;
+  /**
+   * Your own content for the toolbar, placed before the built-in buttons (a
+   * switch, a button, a select: anything). The function form receives the
+   * table instance, which is useful in the options form where you do not hold
+   * the instance yourself.
+   *
+   * @example
+   * ```tsx
+   * <DataTable
+   *   toolbarExtra={(table) => (
+   *     <Switch checkedChildren="Archived" onChange={(on) => setShowArchived(on)} />
+   *   )}
+   *   ...
+   * />
+   * ```
+   */
+  toolbarExtra?: ReactNode | ((table: TableInstance<T>) => ReactNode);
 }
 
 /**
@@ -135,7 +226,7 @@ export interface DataTableCommonProps {
  * return <DataTable table={table} searchable />;
  * ```
  */
-export type DataTableProps<T> = DataTableCommonProps &
+export type DataTableProps<T> = DataTableCommonProps<T> &
   (
     | ({ table: TableInstance<T> } & { [K in keyof UseDataTableOptions<T>]?: never })
     | (UseDataTableOptions<T> & { table?: never })

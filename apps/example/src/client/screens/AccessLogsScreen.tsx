@@ -195,7 +195,7 @@ export function AccessLogsScreen() {
         density="xsmall"
         selectable
         columnManagement
-        filterBar={{ mode: "advanced" }}
+        filterBar={{ mode: "advanced", addButton: true }}
         // The query is carried in the URL: a filtered link can be shared, and the back button undoes a page change.
         syncWithUrl
         // A shared link is normalized with the meta limits and opens with a SINGLE request.

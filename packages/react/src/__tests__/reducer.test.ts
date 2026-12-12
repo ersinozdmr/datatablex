@@ -120,6 +120,12 @@ describe("NORMALIZE_QUERY", () => {
     expect(next).toMatchObject({ page: 4, pageSize: 10, sorting: [{ field: "name", direction: "asc" }], search: "Spr", searchVersion: state.searchVersion + 1 });
   });
 
+  it("keeps only the first maxSortCount sorted columns", () => {
+    const sortable = { ...limits, sortableFields: new Set(["a", "b", "c"]), maxSortCount: 2 };
+    const state = { ...initial(), pageSize: 10, sorting: [{ field: "a", direction: "asc" as const }, { field: "b", direction: "desc" as const }, { field: "c", direction: "asc" as const }] };
+    expect(apply(state, { type: "NORMALIZE_QUERY", limits: sortable }).sorting).toEqual([{ field: "a", direction: "asc" }, { field: "b", direction: "desc" }]);
+  });
+
   it("returns a state that already fits the limits as the SAME object", () => {
     const state = { ...initial(), pageSize: 10, sorting: [{ field: "name", direction: "asc" as const }], search: "Sp" };
     expect(apply(state, { type: "NORMALIZE_QUERY", limits })).toBe(state);

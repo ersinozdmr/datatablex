@@ -12,3 +12,12 @@ overrides:
   "tsup>esbuild": "^0.28.2"
   "brace-expansion@<1.1.21": "^1.1.21"
   "brace-expansion@>=4.0.0 <5.0.12": "^5.0.12"
+  # GHSA-2756-j7rr-9464 (Zip Slip): exceljs 4.4 asks for unzipper ^0.10, which it uses only to read
+  # workbooks; the table and the server only write them.
+  "exceljs>unzipper": "^0.12.5"
+  "minimatch@>=11.0.6 <11.0.10": "^11.0.10"
+  # GHSA-c6wh-w8c3-cv3g: glob 7 has no fix. archiver-utils (archiver 5, under exceljs) needs glob only for its
+  # file-expanding helpers, which exceljs never calls when it writes a workbook.
+  "archiver-utils>glob": "^14.0.6"
+  # GHSA advisories on Windows argument handling (development tools only).
+  "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0"

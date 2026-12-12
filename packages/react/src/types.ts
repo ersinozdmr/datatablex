@@ -32,6 +32,15 @@ export interface ReactDataTableColumn<T> extends Omit<DataTableColumn<T>, "title
   exportValue?: (record: T) => string | number | boolean | Date | null;
   /** Set to `false` to leave the column out of exported files. */
   exportable?: boolean;
+  /**
+   * The field the server export produces for this column (still subject to the
+   * endpoint's `export.fields`). By default it is the field of the displayed
+   * value: a string `accessor`, otherwise `field ?? key`; a column with a
+   * function `accessor` is computed and the server export skips it unless this
+   * names its backend counterpart. It is never derived from `field` on its own,
+   * so a masked column does not export the raw field by accident.
+   */
+  exportField?: string;
   /** Render body cells in AntD's code font (`token.fontFamilyCode`), for fixed-width values such as dates and times, IDs and codes. Does NOT affect the heading. */
   monospace?: boolean;
   /** Render numeric characters with equal widths (`font-variant-numeric: tabular-nums`). Does NOT affect the heading. */
@@ -64,8 +73,8 @@ export type ColumnOptionsState = "idle" | "loading" | "ready" | "error";
 export type Density = "mini" | "xsmall" | "compact" | "small" | "middle" | "large";
 
 /**
- * The persistent state of column management. It is written to localStorage and
- * NOT to the URL. `order` is the FINAL (0-based) position in the array: raw
+ * The state of column management. It is saved with the view (see
+ * `table.saveView()`) and NOT written to the URL. `order` is the FINAL (0-based) position in the array: raw
  * `order` values passed to `setColumnState` from outside are reassigned while
  * they are normalized, so the persisted record always carries a consistent
  * order.
@@ -86,6 +95,65 @@ export interface ColumnState {
    * @default true
    */
   wrap?: boolean;
+}
+
+/**
+ * A saved table view: what `table.saveView()` stores and what the table opens
+ * with on the next mount. Every field is optional, so a view written by an
+ * older version or by hand still loads: a missing or malformed field keeps the
+ * table's default. `schemaVersion` must equal the `schemaVersion` option,
+ * otherwise the whole view is ignored.
+ *
+ * @experimental May change in any release while the package is in 0.x.
+ */
+export interface DataTableView {
+  /** The `schemaVersion` option at the time of saving. */
+  schemaVersion: number;
+  /** Visibility, order, width and wrapping of the columns. */
+  columns?: ColumnState[];
+  /** The user's filter tree (the locked filters are not part of it). */
+  filters?: FilterGroup | null;
+  /** The sorting. */
+  sorting?: Sort[];
+  /** The page size. */
+  pageSize?: number;
+  /** The density of the body rows. */
+  density?: Density;
+  /** The density of the header row. */
+  headerDensity?: Density;
+  /**
+   * Values a UI layer keeps with the view, such as `@datatablex/antd`'s
+   * selection and row number column visibility. The hook stores and returns
+   * them as they are.
+   */
+  extras?: Record<string, unknown>;
+}
+
+/**
+ * Where saved views are kept. The default keeps them in localStorage, one
+ * record per `tableId`; pass your own to keep them per user on a server. Each
+ * method may be synchronous or return a promise. While an asynchronous `load`
+ * is pending, the first query waits for it, so the table never queries with
+ * the defaults first.
+ *
+ * @example
+ * ```ts
+ * const viewStorage: ViewStorage = {
+ *   load: (tableId) => fetch(`/api/views/${tableId}`).then((r) => (r.ok ? r.json() : null)),
+ *   save: (tableId, view) => fetch(`/api/views/${tableId}`, { method: "PUT", body: JSON.stringify(view) }).then(() => undefined),
+ *   clear: (tableId) => fetch(`/api/views/${tableId}`, { method: "DELETE" }).then(() => undefined),
+ * };
+ * ```
+ *
+ * @experimental May change in any release while the package is in 0.x.
+ */
+export interface ViewStorage {
+  /** Returns the saved view of `tableId`, or `null` when there is none. A rejected promise counts as "no saved view". */
+  load: (tableId: string, context: { schemaVersion: number }) => DataTableView | null | Promise<DataTableView | null>;
+  /** Stores the view of `tableId`, replacing the previous one. */
+  save: (tableId: string, view: DataTableView) => void | Promise<void>;
+  /** Deletes the saved view of `tableId`. */
+  clear: (tableId: string) => void | Promise<void>;
 }
 
 /**
@@ -170,31 +238,41 @@ export interface UseDataTableOptions<T> {
    */
   rowKey: Extract<keyof T, string> | ((record: T) => Key);
   /**
-   * The localStorage key of the column state. When it is not given,
-   * persistence is completely off (an explicit opt-in instead of a silent
-   * global collision). If it changes at runtime, the hook reads the record
-   * stored under the NEW key (and falls back to the default when there is
-   * none); the read key and the write key always stay in sync.
+   * The key of the saved view (see `table.saveView()`). When it is not given,
+   * views cannot be saved (an explicit opt-in instead of a silent global
+   * collision). Changes made in the table are NOT persisted by themselves:
+   * the view is stored only when `saveView()` is called, and the table opens
+   * with that view on the next mount. If the key changes at runtime, the hook
+   * loads the view stored under the NEW key (and falls back to the defaults
+   * when there is none).
    */
   tableId?: string;
   /**
-   * The version of the persisted column state. Increase it when the column set
-   * changes; a stored record that cannot be reconciled is discarded. Like
-   * `tableId`, it reacts to a change at runtime.
+   * The version of the saved view. Increase it when the column set changes; a
+   * view saved under another version is ignored. Like `tableId`, it reacts to
+   * a change at runtime.
    *
    * @default 1
    */
   schemaVersion?: number;
   /**
+   * Where saved views are kept. Read once per `tableId`/`schemaVersion`, so
+   * an inline object is safe.
+   *
+   * @default localStorage
+   * @experimental May change in any release while the package is in 0.x.
+   */
+  viewStorage?: ViewStorage;
+  /**
    * The row density. It is read only on the FIRST render: a later change has
    * no effect, use `table.setDensity` instead.
    *
-   * @default "middle"
+   * @default "xsmall"
    */
   density?: Density;
   /**
    * The density of the header row. When it is not given, it takes the INITIAL
-   * value of `density` (or of "middle" when that is not given either); when it
+   * value of `density` (or of "xsmall" when that is not given either); when it
    * is given separately, the header becomes INDEPENDENT of the body. Like
    * `density`, it is read only on the FIRST render; use `table.setHeaderDensity`
    * afterwards.
@@ -295,6 +373,11 @@ export interface TableLimits {
   maxFilterDepth: number | null;
   /** The maximum number of values in one `in` or `notIn` rule, or `null` when there is no meta. */
   maxInValues: number | null;
+  /**
+   * The maximum number of sorted columns, or `null` when there is no meta.
+   * Optional on a hand-built `TableInstance`.
+   */
+  maxSortCount?: number | null;
 }
 
 /** An export format: `"csv"`, `"excel"` or `"pdf"`. */
@@ -324,8 +407,8 @@ export type ExportScope = DataTableServerExportScope;
  * - `searchRevision` increases every time a search change is REQUESTED
  *   (`setSearch`, `reset`, the URL), even when the value stays the same. An
  *   external search box uses it to cancel its pending debounced input.
- * - `tableId` is the persistence key (column state, selection column
- *   visibility); it is `undefined` when it was not given.
+ * - `tableId` is the key of the saved view (see `saveView`); it is
+ *   `undefined` when it was not given.
  * - New members are added only as optional in minor releases, and
  *   `<DataTable>` tolerates their absence. An implementation does not have to
  *   provide the optional members.
@@ -374,7 +457,7 @@ export interface TableInstance<T> {
   columnState: ColumnState[];
   /** Hide/show, reorder and resize all go through this single setter. */
   setColumnState: (next: ColumnState[]) => void;
-  /** Deletes the stored state and returns to the defaults in the `columns` option. */
+  /** Returns the column state to the defaults in the `columns` option. The saved view is not touched. */
   resetColumns: () => void;
   /** The density of the body rows. */
   density: Density;
@@ -394,12 +477,38 @@ export interface TableInstance<T> {
   /** Resets the query state (page, sorting, filter, search, selection). It does NOT touch the column state or the density. */
   reset: () => void;
   /**
+   * Stores the current view (columns, filters, sorting, page size, densities
+   * and the given `extras`) under `tableId`; the table opens with it on the
+   * next mount. Rejects when there is no `tableId` or the storage fails.
+   * Optional on a hand-built `TableInstance`.
+   *
+   * @experimental May change in any release while the package is in 0.x.
+   */
+  saveView?: (options?: { extras?: Record<string, unknown> }) => Promise<void>;
+  /**
+   * Returns everything to the defaults of the options (the query, the
+   * selection, the columns and the densities) and deletes the saved view.
+   * Optional on a hand-built `TableInstance`.
+   *
+   * @experimental May change in any release while the package is in 0.x.
+   */
+  resetView?: () => Promise<void>;
+  /**
+   * The view the table opened with or last saved, `null` when there is none.
+   * A UI layer reads its own `extras` from it. Optional on a hand-built
+   * `TableInstance`.
+   *
+   * @experimental May change in any release while the package is in 0.x.
+   */
+  readonly savedView?: DataTableView | null;
+  /**
    * Downloads the file; `allFiltered` is used when no scope is given. When the
    * source offers a server export and the meta reports that format through the
    * ticket route, the server produces the file and the browser downloads it
    * itself; otherwise the file is produced in the browser. `"started"` reports
-   * that the download began, `"cancelled"` that it did not (a cancel, an
-   * unmount, or another export in progress). `title` is the PDF heading (a
+   * that the download began, `"queued"` that the server accepted the export to
+   * produce it in the background (no download starts), `"cancelled"` that it
+   * did not start (a cancel, an unmount, or another export in progress). `title` is the PDF heading (a
    * built-in default is used when it is not given; `<DataTable>` passes one
    * from its locale). `currentPage` is rejected while the table is loading,
    * because the data on the screen may belong to the previous query.
@@ -429,7 +538,7 @@ export interface TableInstance<T> {
   readonly columns: ReactDataTableColumn<T>[];
   /** The `rowKey` option, as given. */
   readonly rowKey: Extract<keyof T, string> | ((record: T) => Key);
-  /** The persistence key (column state, selection column visibility); `undefined` when not given. */
+  /** The key of the saved view (see `saveView`); `undefined` when not given. */
   readonly tableId: string | undefined;
   /** The limits the client follows, narrowed by the backend. */
   readonly limits: TableLimits;
@@ -456,5 +565,9 @@ export interface TableInstance<T> {
   readonly searchRevision: number;
 }
 
-/** The result of `exportData`: the download started, or it did not (a cancel, an unmount, or another export in progress). */
-export type ExportOutcome = "started" | "cancelled";
+/**
+ * The result of `exportData`: the download started, the server queued the
+ * export for background production (`DataTableExportQueued`), or it did not
+ * start (a cancel, an unmount, or another export in progress).
+ */
+export type ExportOutcome = "started" | "queued" | "cancelled";

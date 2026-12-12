@@ -2,24 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { Key } from "react";
 import { DATATABLEX_PROTOCOL_VERSION, andFilterGroups, canonicalFilterKey, columnField, isFilterGroup } from "@datatablex/core";
 import type { DataSource, DataTableEndpointMeta, DataTableFieldOption, DataTableQuery, FilterGroup, Sort } from "@datatablex/core";
-import type { ColumnOptionsState, ColumnState, Density, ExportFormat, ExportOutcome, ExportScope, TableInstance, TableLimits, UrlStateAdapter, UseDataTableOptions } from "../types.js";
+import type { ColumnOptionsState, ColumnState, DataTableView, Density, ExportFormat, ExportOutcome, ExportScope, TableInstance, TableLimits, UrlStateAdapter, UseDataTableOptions } from "../types.js";
 import { downloadExport, exportColumnsFor, serverExportColumnsFor, startDownload } from "../export/exportFile.js";
 import { DataTableExportError, ExportBusyError, ExportRowLimitError } from "../export/errors.js";
 import { DataTableRequestError } from "../query/createRestDataSource.js";
 import type { DocumentExporter } from "../export/exporter.js";
 import { DEFAULT_PAGE_SIZE, createInitialState, dataTableReducer, isSameRequest, requestSnapshot } from "./reducer.js";
-import type { DataTableAction } from "./reducer.js";
+import type { DataTableAction, RequestSnapshot } from "./reducer.js";
 import { createHistoryAdapter } from "./historyAdapter.js";
-import { readUrlState, urlStateEqual, writeUrlState } from "./urlState.js";
+import { hasUrlState, readUrlState, urlStateEqual, writeUrlState } from "./urlState.js";
 import type { UrlQueryState, UrlStateOptions } from "./urlState.js";
 import { applyEndpointMeta } from "./endpointMeta.js";
-import {
-  clearColumnStateRecord,
-  columnStateEqual,
-  normalizeColumnState,
-  readColumnStateRecord,
-  writeColumnStateRecord,
-} from "./columnState.js";
+import { columnStateEqual, normalizeColumnState } from "./columnState.js";
+import { localStorageViewStorage, validateView } from "./viewStorage.js";
 
 /** Same as the default of the backend `DataTableEndpointConfig.maxSearchLength`. */
 const DEFAULT_MAX_SEARCH_LENGTH = 200;
@@ -86,6 +81,16 @@ interface PendingReload {
  * column state hydration effect below).
  */
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** The query `fetch` and `peek` receive for the current state. */
+function buildQuery(state: RequestSnapshot, lockedFilters: FilterGroup | null): DataTableQuery {
+  return {
+    pagination: { page: state.page, pageSize: state.pageSize },
+    sorting: state.sorting,
+    filters: andFilterGroups(lockedFilters, state.filters),
+    search: state.search.trim() ? state.search.trim() : undefined,
+  };
+}
 
 /**
  * `dataSource` is NOT an effect DEPENDENCY: its identity is carried in a ref.
@@ -197,7 +202,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
     columns,
     tableId,
     schemaVersion = 1,
-    density: initialDensity = "middle",
+    density: initialDensity = "xsmall",
     // When omitted, it copies the INITIAL value of `initialDensity`. This is a
     // one-time copy, read while the initial value of `useState` is computed.
     // After that, `density` and `headerDensity` are two fully independent states.
@@ -210,6 +215,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
     awaitMeta,
     lockedFilters: lockedFiltersOption,
     maxClientExportRows,
+    viewStorage: viewStorageOption,
   } = options;
   const [state, rawDispatch] = useReducer(dataTableReducer<T>, undefined, createInitialState<T>);
   // The reducer is pure: by applying the same action here synchronously, we keep a
@@ -275,38 +281,9 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
   }, [exporters]);
   const exporterFormatsKey = (exporters ?? []).map((e) => e.format).join(",");
 
-  // If `tableId`/`schemaVersion` change at runtime (for example a selector on the
-  // same screen that switches the table profile), this effect runs again and reads
-  // the record of the NEW key, so the key it reads stays in sync with the key
-  // `setColumnState` (below) writes. If the new key has no record,
-  // `normalizeColumnState(null, columns)` falls back to the defaults;
-  // `columnStateEqual` prevents a needless state update (the defaults were already
-  // rendered in the first render).
-  useIsomorphicLayoutEffect(() => {
-    // If `tableId` becomes falsy (for example "a" -> undefined), persistence is
-    // considered OFF by contract: `stored` is `null` too, and the
-    // `normalizeColumnState(null, columns)` below renders the defaults of
-    // `columns`, not the in-memory state of "a". Otherwise the state of the old
-    // identity would silently stay on the new (identity-less) table.
-    const stored = tableId ? readColumnStateRecord(tableId, schemaVersion) : null;
-    setColumnStateRaw((prev) => {
-      const next = normalizeColumnState(stored, columns);
-      return columnStateEqual(prev, next) ? prev : next;
-    });
-    // `columns` is deliberately NOT in the deps: a column change after mount is
-    // already covered by the separate reconciliation effect below; this effect
-    // reacts only to changes of `tableId`/`schemaVersion`. (Because
-    // `useIsomorphicLayoutEffect` has a custom name, `react-hooks/exhaustive-deps`
-    // does not analyze this call anyway, so no eslint-disable comment is needed.)
-  }, [tableId, schemaVersion]);
-
   const setColumnState = useCallback(
-    (next: ColumnState[]) => {
-      const normalized = normalizeColumnState(next, columns);
-      setColumnStateRaw(normalized);
-      if (tableId) writeColumnStateRecord(tableId, schemaVersion, normalized);
-    },
-    [columns, tableId, schemaVersion],
+    (next: ColumnState[]) => setColumnStateRaw(normalizeColumnState(next, columns)),
+    [columns],
   );
 
   const resetColumns = useCallback(() => {
@@ -318,8 +295,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
     // empty the table completely, giving two different results for the same
     // invariant on two paths.
     setColumnStateRaw(normalizeColumnState(null, columns));
-    if (tableId) clearColumnStateRecord(tableId);
-  }, [columns, tableId]);
+  }, [columns]);
 
   /**
    * `columnState` is a derived value. If it were computed only in the `useState`
@@ -560,6 +536,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
       maxFilterCount: meta?.limits.maxFilterCount ?? null,
       maxFilterDepth: meta?.limits.maxFilterDepth ?? null,
       maxInValues: meta?.limits.maxInValues ?? null,
+      maxSortCount: meta?.limits.maxSortCount ?? null,
     }),
     [maxSearchLength, meta],
   );
@@ -615,6 +592,112 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
     queryStateRef.current = queryState;
   }, [urlAdapter, urlOptions, queryState]);
 
+  // --- Saved view ---
+  // Nothing the user changes is persisted by itself: `saveView()` stores the
+  // view under `tableId` and the table opens with it on the next mount. Like the
+  // URL, the view is applied after the first render (the first render is the
+  // same on the server and the client) and before paint; the first query waits
+  // for it, so a table with a saved filter never queries without it first. A
+  // query in the URL wins over the query of the view (a shared link shows what
+  // was shared), while the columns and the densities of the view still apply.
+  const viewStorageRef = useRef(viewStorageOption ?? localStorageViewStorage);
+  useIsomorphicLayoutEffect(() => {
+    viewStorageRef.current = viewStorageOption ?? localStorageViewStorage;
+  }, [viewStorageOption]);
+  const [initialDensities] = useState(() => ({ density: initialDensity, headerDensity: initialHeaderDensity }));
+  const viewKey = tableId ? `${schemaVersion}:${tableId}` : null;
+  const [viewLoadedFor, setViewLoadedFor] = useState<string | null>(null);
+  const viewHydrated = viewKey === null || viewLoadedFor === viewKey;
+  const [savedView, setSavedView] = useState<DataTableView | null>(null);
+  const columnsRef = useRef(columns);
+  const sortableFieldsRef = useRef(sortableFields);
+  useIsomorphicLayoutEffect(() => {
+    columnsRef.current = columns;
+    sortableFieldsRef.current = sortableFields;
+  }, [columns, sortableFields]);
+  useIsomorphicLayoutEffect(() => {
+    const resetColumnState = (raw: unknown) =>
+      setColumnStateRaw((prev) => {
+        const next = normalizeColumnState(raw, columnsRef.current);
+        return columnStateEqual(prev, next) ? prev : next;
+      });
+    // Without a `tableId` nothing is loaded and the state of the previous
+    // identity does not stay on the new (identity-less) table.
+    if (!tableId || !viewKey) {
+      setSavedView(null);
+      resetColumnState(null);
+      return;
+    }
+    let cancelled = false;
+    const apply = (stored: DataTableView | null) => {
+      if (cancelled) return;
+      const view = validateView(stored, schemaVersion);
+      resetColumnState(view?.columns ?? null);
+      if (view) {
+        if (view.density) setDensity(view.density);
+        if (view.headerDensity) setHeaderDensity(view.headerDensity);
+        const adapter = urlAdapterRef.current;
+        const urlWins = adapter !== null && hasUrlState(adapter.get(), urlOptionsRef.current.prefix);
+        if (!urlWins && (view.filters !== undefined || view.sorting || view.pageSize)) {
+          dispatch({
+            type: "APPLY_VIEW",
+            filters: view.filters,
+            sorting: view.sorting?.filter((sort) => sortableFieldsRef.current.has(sort.field)),
+            pageSize: view.pageSize,
+          });
+        }
+      }
+      setSavedView(view ? stored : null);
+      setViewLoadedFor(viewKey);
+    };
+    const fail = (err: unknown) => {
+      if (process.env.NODE_ENV !== "production") console.warn("[datatablex] The saved view could not be loaded; continuing with the defaults.", err);
+      apply(null);
+    };
+    try {
+      const loaded = viewStorageRef.current.load(tableId, { schemaVersion });
+      if (loaded && typeof (loaded as Promise<DataTableView | null>).then === "function") (loaded as Promise<DataTableView | null>).then(apply, fail);
+      else apply(loaded as DataTableView | null);
+    } catch (err) {
+      fail(err);
+    }
+    return () => {
+      cancelled = true;
+    };
+    // Only `tableId`/`schemaVersion` load a view; the other values are read
+    // through refs. (`useIsomorphicLayoutEffect` has a custom name, so
+    // `react-hooks/exhaustive-deps` does not analyze this call.)
+  }, [tableId, schemaVersion]);
+
+  const saveView = useCallback(
+    async (saveOptions?: { extras?: Record<string, unknown> }) => {
+      if (!tableId) throw new Error("[datatablex] saveView() needs the `tableId` option.");
+      const current = latestStateRef.current;
+      const view: DataTableView = {
+        schemaVersion,
+        columns: columnState,
+        filters: current.filters,
+        sorting: current.sorting,
+        pageSize: current.pageSize,
+        density,
+        headerDensity,
+        ...(saveOptions?.extras ? { extras: saveOptions.extras } : null),
+      };
+      await viewStorageRef.current.save(tableId, view);
+      setSavedView(view);
+    },
+    [tableId, schemaVersion, columnState, density, headerDensity],
+  );
+
+  const resetView = useCallback(async () => {
+    dispatch({ type: "RESET" });
+    setColumnStateRaw(normalizeColumnState(null, columns));
+    setDensity(initialDensities.density);
+    setHeaderDensity(initialDensities.headerDensity);
+    setSavedView(null);
+    if (tableId) await viewStorageRef.current.clear(tableId);
+  }, [dispatch, columns, initialDensities, tableId]);
+
   // The first query is not sent before the URL is read; otherwise the default
   // query would go first, wrong data would flash on a shared link and a request
   // would be wasted. The read happens BEFORE paint; the initial state is not built
@@ -629,13 +712,21 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
   // dispatched, so an adapter passed as a new object on every render does not
   // cause a loop. The running request of the old adapter is aborted in the cleanup
   // of the fetch effect because the state changed.
+  // On the FIRST read, a URL without any parameter of the table is not applied:
+  // the defaults it stands for would overwrite the saved view.
+  const urlReadOnceRef = useRef(false);
   useIsomorphicLayoutEffect(() => {
     if (!urlAdapter) {
       setUrlHydrated(true);
       return;
     }
-    const fromUrl = readUrlState(urlAdapter.get(), urlOptionsRef.current);
-    if (!urlStateEqual(fromUrl, queryStateRef.current)) dispatch({ type: "APPLY_URL_STATE", ...fromUrl });
+    const params = urlAdapter.get();
+    const firstRead = !urlReadOnceRef.current;
+    urlReadOnceRef.current = true;
+    if (!(firstRead && !hasUrlState(params, urlParamPrefix))) {
+      const fromUrl = readUrlState(params, urlOptionsRef.current);
+      if (!urlStateEqual(fromUrl, queryStateRef.current)) dispatch({ type: "APPLY_URL_STATE", ...fromUrl });
+    }
     setUrlHydrated(true);
   }, [urlAdapter, urlParamPrefix]);
 
@@ -646,7 +737,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
   // re-query clears the error by itself.
   useEffect(() => {
     if (!meta) return;
-    dispatch({ type: "NORMALIZE_QUERY", limits: { maxPageSize: meta.limits.maxPageSize, maxSearchLength, sortableFields } });
+    dispatch({ type: "NORMALIZE_QUERY", limits: { maxPageSize: meta.limits.maxPageSize, maxSearchLength, sortableFields, maxSortCount: meta.limits.maxSortCount } });
     // `awaitMeta`: the wait that ends in the same effect is rendered together with
     // the normalized state, so the first query is a single, canonical one.
     if (awaitsMeta) settleMeta(dataSourceKey);
@@ -720,6 +811,46 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
   // Only the request with the LATEST sequence number updates data/loading, which
   // prevents a stale response from overwriting a newer state.
   const sequenceRef = useRef(0);
+
+  // `DataSource.peek`: rows the source already holds are shown before the first
+  // paint (a layout effect), so a screen the user returns to does not flash
+  // empty. The answered request is remembered: the fetch effect below still
+  // refreshes it, but without turning `loading` on, because the rows on screen
+  // already belong to the query. A change of `reloadToken` is a `reload()`,
+  // which promises fresh data, so the cache is not consulted for it.
+  const peekedRef = useRef<RequestSnapshot | null>(null);
+  const peekReloadTokenRef = useRef(state.reloadToken);
+  useIsomorphicLayoutEffect(() => {
+    const isReload = peekReloadTokenRef.current !== state.reloadToken;
+    peekReloadTokenRef.current = state.reloadToken;
+    peekedRef.current = null;
+    const source = dataSourceRef.current;
+    if (!urlHydrated || !viewHydrated || isReload || typeof source.peek !== "function") return;
+    const snapshot = requestSnapshot({ page: state.page, pageSize: state.pageSize, sorting: state.sorting, filters: state.filters, search: state.search, reloadToken: state.reloadToken });
+    const result = source.peek(buildQuery(snapshot, lockedFilters));
+    if (!result) return;
+    peekedRef.current = snapshot;
+    dispatch({
+      type: "FETCH_SUCCESS",
+      data: result.data,
+      total: result.pagination.total,
+      page: result.pagination.page,
+      pageSize: result.pagination.pageSize,
+    });
+  }, [
+    dataSourceRef,
+    dataSourceKey,
+    state.page,
+    state.pageSize,
+    state.sorting,
+    state.filters,
+    lockedFilters,
+    state.search,
+    state.reloadToken,
+    urlHydrated,
+    viewHydrated,
+    dispatch,
+  ]);
   const pendingReloadsRef = useRef<PendingReload[]>([]);
 
   // Pending reloads are rejected explicitly on unmount; otherwise
@@ -738,18 +869,15 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
   );
 
   useEffect(() => {
-    if (!urlHydrated || !metaSettled) return;
+    if (!urlHydrated || !viewHydrated || !metaSettled) return;
     const seq = ++sequenceRef.current;
     const controller = new AbortController();
     const requested = requestSnapshot({ page: state.page, pageSize: state.pageSize, sorting: state.sorting, filters: state.filters, search: state.search, reloadToken: state.reloadToken });
-    dispatch({ type: "FETCH_START" });
+    // A request already answered by `peek` is refreshed in the background.
+    const peeked = peekedRef.current !== null && isSameRequest(peekedRef.current, requested);
+    if (!peeked) dispatch({ type: "FETCH_START" });
 
-    const query: DataTableQuery = {
-      pagination: { page: state.page, pageSize: state.pageSize },
-      sorting: state.sorting,
-      filters: andFilterGroups(lockedFilters, state.filters),
-      search: state.search.trim() ? state.search.trim() : undefined,
-    };
+    const query = buildQuery(requested, lockedFilters);
 
     dataSourceRef.current
       .fetch(query, { signal: controller.signal })
@@ -806,6 +934,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
     state.search,
     state.reloadToken,
     urlHydrated,
+    viewHydrated,
     metaSettled,
     dispatch,
   ]);
@@ -931,6 +1060,7 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
             throw cause;
           }
           throwIfCancelled();
+          if ("queued" in download) return "queued";
           startDownload(download.downloadUrl, download.filename);
           return "started";
         }
@@ -1094,6 +1224,9 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
       setHeaderDensity,
       reload,
       reset,
+      saveView,
+      resetView,
+      savedView,
       exportData,
       cancelExport,
       isExporting,
@@ -1132,6 +1265,9 @@ export function useDataTable<T>(options: UseDataTableOptions<T>): TableInstance<
       setHeaderDensity,
       reload,
       reset,
+      saveView,
+      resetView,
+      savedView,
       exportData,
       cancelExport,
       isExporting,

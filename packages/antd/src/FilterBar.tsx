@@ -200,6 +200,14 @@ export interface FilterBarProps<T> {
   mode?: "simple" | "advanced";
   /** Maximum depth of the filter tree (counted the same way as the backend `maxFilterDepth`); enforced in both modes. */
   maxDepth?: number;
+  /**
+   * Whether the "Add filter" button is shown. Without it, rules are added from
+   * the "Filter" row of the column header menu; the new-rule editor then opens
+   * at the end of the bar.
+   *
+   * @default true
+   */
+  addButton?: boolean;
 }
 
 type Editing = number | "new" | null;
@@ -211,7 +219,7 @@ type Editing = number | "new" | null;
  * cannot represent are shown as a read-only "external filter" chip and are
  * kept in place on every write.
  */
-export function FilterBar<T>({ table, columns, maxRules, maxInValues, request, mode = "simple", maxDepth = 3 }: FilterBarProps<T>) {
+export function FilterBar<T>({ table, columns, maxRules, maxInValues, request, mode = "simple", maxDepth = 3, addButton = true }: FilterBarProps<T>) {
   const locale = useDataTableLocale();
   const [editing, setEditing] = useState<Editing>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -368,9 +376,14 @@ export function FilterBar<T>({ table, columns, maxRules, maxInValues, request, m
         }}
         content={editorFor("new", presetRule)}
       >
-        <Button size="small" type="dashed" disabled={!ruleColumns.length || leafCount >= maxRules}>
-          + {locale.addFilter}
-        </Button>
+        {addButton ? (
+          <Button size="small" type="dashed" disabled={!ruleColumns.length || leafCount >= maxRules}>
+            + {locale.addFilter}
+          </Button>
+        ) : (
+          // The anchor of the editor that the header shortcut opens; it takes no space and cannot be clicked.
+          <span data-testid="filter-editor-anchor" aria-hidden="true" style={{ display: "inline-block", width: 0, height: 24 }} />
+        )}
       </Popover>
       {advanced ? (
         <Button size="small" aria-expanded={builderOpen} onClick={() => setBuilderOpen((open) => !open)}>

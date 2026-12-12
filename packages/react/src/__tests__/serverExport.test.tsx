@@ -6,7 +6,15 @@ import { useDataTable } from "../state/useDataTable.js";
 import { downloadExport, serverExportColumnsFor, startDownload } from "../export/exportFile.js";
 import { ExportBusyError, ExportRowLimitError } from "../export/errors.js";
 import { excelExporter } from "../excel.js";
-import type { DataSource, DataTableEndpointMeta, DataTableExportDownload, DataTableExportRequest, DataTableQuery, FilterGroup } from "@datatablex/core";
+import type {
+  DataSource,
+  DataTableEndpointMeta,
+  DataTableExportDownload,
+  DataTableExportQueued,
+  DataTableExportRequest,
+  DataTableQuery,
+  FilterGroup,
+} from "@datatablex/core";
 import type { ExportOutcome, ReactDataTableColumn } from "../types.js";
 
 vi.mock("../export/exportFile.js", async (importOriginal) => ({
@@ -27,6 +35,11 @@ const columns: ReactDataTableColumn<Row>[] = [
   { key: "name", title: "Name", filterable: true },
   { key: "masked", title: "Mask", accessor: "masked", field: "secret" },
   { key: "computed", title: "Computed", field: null, accessor: (r) => r.name.length },
+];
+
+const withExportField: ReactDataTableColumn<Row>[] = [
+  { key: "len", title: "Length", field: "name", accessor: (r) => r.name.length },
+  { key: "named", title: "Named", accessor: (r) => r.name.toUpperCase(), exportField: "name" },
 ];
 
 const rows: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `r${i + 1}`, secret: "s", masked: "*" }));
@@ -54,7 +67,7 @@ function serverSource(options: { exportBlock?: ExportMeta | null; withMeta?: boo
   const local = createLocalDataSource(rows, columns);
   const queries: DataTableQuery[] = [];
   const requests: DataTableExportRequest[] = [];
-  const requestExport = vi.fn(async (request: DataTableExportRequest, opts?: { signal?: AbortSignal }): Promise<DataTableExportDownload> => {
+  const requestExport = vi.fn(async (request: DataTableExportRequest, opts?: { signal?: AbortSignal }): Promise<DataTableExportDownload | DataTableExportQueued> => {
     requests.push(request);
     if (opts?.signal?.aborted) throw new DOMException("aborted", "AbortError");
     return { ticket: "t1", total: 3, filename: request.filename ?? "export", expiresAt: "2026-09-27T00:00:00.000Z", downloadUrl: "/q/export/download?ticket=t1" };
@@ -100,6 +113,12 @@ describe("serverExportColumnsFor", () => {
       skipped: ["computed"],
     });
     expect(serverExportColumnsFor(columns, state, new Set(["id"])).skipped).toEqual(["name", "masked", "computed"]);
+  });
+
+  it("a function accessor is exported only through an explicit exportField, never through field alone", () => {
+    const own = withExportField.map((c, order) => ({ key: c.key, order, hidden: false }));
+    expect(serverExportColumnsFor(withExportField, own, null)).toEqual({ columns: [{ field: "name", title: "Named" }], skipped: ["len"] });
+    expect(serverExportColumnsFor(withExportField, own, new Set(["id"])).skipped).toEqual(["len", "named"]);
   });
 });
 
@@ -208,6 +227,21 @@ describe("useDataTable — sunucu export'u (bilet + native indirme)", () => {
     expect(busy).toBeInstanceOf(ExportBusyError);
     expect(busy).toMatchObject({ maxConcurrent: 4 });
     expect(mockedStart).not.toHaveBeenCalled();
+  });
+
+  it("a queued answer resolves 'queued' without starting a download", async () => {
+    const { source, requestExport } = serverSource();
+    requestExport.mockResolvedValueOnce({ queued: true });
+    const { result } = await readyTable(source);
+    let outcome!: ExportOutcome;
+    await act(async () => {
+      outcome = await result.current.exportData("csv");
+    });
+    expect(outcome).toBe("queued");
+    expect(requestExport).toHaveBeenCalledTimes(1);
+    expect(mockedStart).not.toHaveBeenCalled();
+    expect(mockedClientDownload).not.toHaveBeenCalled();
+    expect(result.current.isExporting).toBe(false);
   });
 
   it("cancelExport cuts the ticket request; the download does not start, the outcome is 'cancelled'", async () => {
@@ -344,6 +378,6 @@ describe("createRestDataSource — requestExport", () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ticket: "x" }), { status: 200 }));
     await expect(source.requestExport!(request)).rejects.toThrow(/recognized export ticket/);
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(ticket), { status: 200 }));
-    expect((await source.requestExport!(request)).downloadUrl).toBe("https://api.example.com/q/export/download?ticket=a%20b%2B%2F");
+    expect(await source.requestExport!(request)).toMatchObject({ downloadUrl: "https://api.example.com/q/export/download?ticket=a%20b%2B%2F" });
   });
 });

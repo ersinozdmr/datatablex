@@ -9,6 +9,7 @@ export type {
   DataTableExportRequest,
   DataTableExportTicket,
   DataTableExportDownload,
+  DataTableExportQueued,
   DataTableFieldType,
   DataTableQuery,
   DataTableResult,

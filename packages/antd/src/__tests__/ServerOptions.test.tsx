@@ -49,7 +49,7 @@ function setup(getOptions: () => Promise<DataTableFieldOption[]>) {
   function Harness() {
     const instance = useDataTable({ dataSource: source, columns, rowKey: "id", awaitMeta: true });
     table = instance;
-    return <DataTable table={instance} />;
+    return <DataTable table={instance} filterBar={{ addButton: true }} />;
   }
   render(<Harness />);
   return { source, queries, table: () => table!, user: userEvent.setup() };

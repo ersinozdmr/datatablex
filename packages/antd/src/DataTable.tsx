@@ -10,8 +10,9 @@ import type {
 import { Alert, Button, Checkbox, ConfigProvider, Empty, Input, message, Pagination, Popover, Space, Table, Typography, theme } from "antd";
 import type { TableProps } from "antd";
 import type { ExportDefinition, Sort } from "@datatablex/core";
-import type { ColumnState, ExportFormat, ExportScope, ReactDataTableColumn, TableInstance, UseDataTableOptions } from "@datatablex/react";
-import type { DataTableProps, FilterBarOptions } from "./types.js";
+import type { ColumnState, Density, ExportFormat, ExportScope, ReactDataTableColumn, TableInstance, UseDataTableOptions } from "@datatablex/react";
+import type { DataTableProps, FilterBarOptions, SettingsOptions } from "./types.js";
+import { SettingsMenu } from "./SettingsMenu.js";
 import { ExportMenu } from "./ExportMenu.js";
 import { ColumnsIcon } from "./icons.js";
 import { FilterBar } from "./FilterBar.js";
@@ -21,7 +22,8 @@ import { resolveRowKey } from "./rowKey.js";
 import { columnField, columnValue, dataTableErrorCode } from "@datatablex/core";
 import { isDataTableRequestError, isExportBusyError, isExportRowLimitError } from "@datatablex/react";
 import { ColumnHeaderMenu } from "./ColumnHeaderMenu.js";
-import type { SortDirection } from "./ColumnHeaderMenu.js";
+import type { HeaderMode, SortDirection } from "./ColumnHeaderMenu.js";
+import { nextSortDirection } from "./ColumnHeaderMenu.js";
 import { readSelectionColumnVisible, writeSelectionColumnVisible } from "./selectionColumn.js";
 import { ROW_NUMBER_COLUMN_KEY, readRowNumberColumnVisible, writeRowNumberColumnVisible } from "./rowNumberColumn.js";
 import { ANTD_SIZE_FOR_DENSITY, cellPadding } from "./density.js";
@@ -196,7 +198,7 @@ function ResizableTitle({ width, onResizeCommit, columnKey, columnLabel, style, 
 
   if (!onResizeCommit) {
     return (
-      <th {...restProps} style={style}>
+      <th {...restProps} data-dtx-column={columnKey} style={style}>
         {children}
       </th>
     );
@@ -206,7 +208,7 @@ function ResizableTitle({ width, onResizeCommit, columnKey, columnLabel, style, 
     // `overflow: visible`: on `ellipsis` columns Ant Design sets the header cell
     // to `overflow: hidden`, which would clip the handle that extends below the
     // cell (clipping the header text is done by the `ColumnHeaderMenu` button).
-    <th {...restProps} ref={thRef} style={{ ...style, position: "relative", overflow: "visible" }}>
+    <th {...restProps} ref={thRef} data-dtx-column={columnKey} style={{ ...style, position: "relative", overflow: "visible" }}>
       {children}
       <span
         onMouseDown={handleMouseDown}
@@ -404,6 +406,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 const DEFAULT_MAX_FILTER_COUNT = 50;
 const DEFAULT_MAX_FILTER_DEPTH = 3;
 const DEFAULT_MAX_IN_VALUES = 500;
+/** The same as the backend default of `maxSortCount`; used when the meta cannot be read. */
+const DEFAULT_MAX_SORT_COUNT = 3;
 
 interface DebouncedCallback {
   run: (value: string) => void;
@@ -447,7 +451,7 @@ function useDebouncedCallback(fn: (value: string) => void, delay: number): Debou
   return useMemo(() => ({ run, cancel }), [run, cancel]);
 }
 
-interface CommonProps {
+interface CommonProps<T> {
   searchable?: boolean;
   selectable?: boolean;
   columnManagement?: boolean;
@@ -457,6 +461,33 @@ interface CommonProps {
   fontFamily?: string | false;
   locale?: Partial<DataTableLocale>;
   filterBar?: boolean | FilterBarOptions;
+  headerMode?: HeaderMode;
+  settings?: boolean | SettingsOptions;
+  toolbarExtra?: ReactNode | ((table: TableInstance<T>) => ReactNode);
+}
+
+/** The keys under which `<DataTable>` keeps the visibility of its virtual columns in `DataTableView.extras`. */
+const SELECTION_COLUMN_EXTRA = "selectionColumn";
+const ROW_NUMBER_COLUMN_EXTRA = "rowNumberColumn";
+
+/**
+ * Column widths that fit `available` pixels: every column keeps its share of
+ * the current total, and no column goes below `MIN_COLUMN_WIDTH`. The rounding
+ * remainder goes to the last column, so the sum is exact unless the minimums
+ * do not fit.
+ */
+export function fitColumnWidths(current: ReadonlyArray<{ key: string; width: number }>, available: number): Map<string, number> {
+  const total = current.reduce((sum, c) => sum + c.width, 0);
+  const result = new Map<string, number>();
+  if (!current.length || total <= 0 || available <= 0) return result;
+  const factor = available / total;
+  let used = 0;
+  current.forEach((c, index) => {
+    const width = index === current.length - 1 ? Math.max(MIN_COLUMN_WIDTH, Math.floor(available - used)) : Math.max(MIN_COLUMN_WIDTH, Math.floor(c.width * factor));
+    used += width;
+    result.set(c.key, width);
+  });
+  return result;
 }
 
 /**
@@ -541,7 +572,12 @@ function DataTableInner<T>({
   fontFamily = DATA_TABLE_FONT_FAMILY,
   locale: localeOverrides,
   filterBar,
-}: { table: TableInstance<T> } & CommonProps) {
+  headerMode: requestedHeaderMode,
+  settings = true,
+  toolbarExtra,
+}: { table: TableInstance<T> } & CommonProps<T>) {
+  // Simple headers offer no filtering; turning the filter bar off selects them by default.
+  const headerMode: HeaderMode = requestedHeaderMode ?? (filterBar === false ? "simple" : "standard");
   // A partial override is merged over the default (`enUS`), so no key is left without text.
   const locale = useMemo<DataTableLocale>(() => ({ ...enUS, ...localeOverrides }), [localeOverrides]);
 
@@ -653,7 +689,7 @@ function DataTableInner<T>({
   // `filterBar={false}` hides it.
   const hasFilterableColumn = useMemo(() => allColumns.some((col) => ruleOperatorsFor(col).length > 0), [allColumns]);
   const filterBarLimits = useMemo(() => {
-    if (filterBar === false || (!hasFilterableColumn && !table.lockedFilters)) return null;
+    if (filterBar === false || headerMode === "simple" || (!hasFilterableColumn && !table.lockedFilters)) return null;
     const options = typeof filterBar === "object" ? filterBar : {};
     const narrow = (configured: number | undefined, fromMeta: number | undefined, fallback: number) =>
       configured !== undefined ? Math.min(configured, fromMeta ?? configured) : (fromMeta ?? fallback);
@@ -662,8 +698,9 @@ function DataTableInner<T>({
       maxRules: narrow(options.maxRules, table.limits?.maxFilterCount ?? undefined, DEFAULT_MAX_FILTER_COUNT),
       maxDepth: narrow(options.maxDepth, table.limits?.maxFilterDepth ?? undefined, DEFAULT_MAX_FILTER_DEPTH),
       maxInValues: table.limits?.maxInValues ?? DEFAULT_MAX_IN_VALUES,
+      addButton: options.addButton ?? false,
     };
-  }, [filterBar, hasFilterableColumn, table.lockedFilters, table.limits]);
+  }, [filterBar, headerMode, hasFilterableColumn, table.lockedFilters, table.limits]);
 
   // The header's "Filter" action is a shortcut that adds a rule to the bar;
   // every click is a new request object.
@@ -676,25 +713,29 @@ function DataTableInner<T>({
   // reversing the whole result set "by number" would require the primary key to
   // be sortable on the server, or a reverse flag in the protocol. It is hidden
   // by default; its visibility is persisted per `tableId`.
+  //
+  // The visibility of the virtual columns (row number, selection) is saved with
+  // the view, in `DataTableView.extras`, and applied when the view loads; a
+  // change is not persisted until the view is saved. A table persisted by an
+  // earlier version, without a saved view, reads the separate records that
+  // version wrote.
   const { tableId } = table;
+  const savedExtras = table.savedView?.extras;
   const [rowNumberVisible, setRowNumberVisible] = useState(false);
+  const [selectionVisible, setSelectionVisible] = useState(true);
   useIsomorphicLayoutEffect(() => {
-    setRowNumberVisible(tableId ? readRowNumberColumnVisible(tableId) : false);
-  }, [tableId]);
-  const setRowNumberColumnVisible = useCallback(
-    (visible: boolean) => {
-      setRowNumberVisible(visible);
-      if (tableId) writeRowNumberColumnVisible(tableId, visible);
-    },
-    [tableId],
-  );
+    const savedRowNumber = savedExtras?.[ROW_NUMBER_COLUMN_EXTRA];
+    const savedSelection = savedExtras?.[SELECTION_COLUMN_EXTRA];
+    setRowNumberVisible(typeof savedRowNumber === "boolean" ? savedRowNumber : tableId ? readRowNumberColumnVisible(tableId) : false);
+    setSelectionVisible(typeof savedSelection === "boolean" ? savedSelection : tableId ? readSelectionColumnVisible(tableId) : true);
+  }, [tableId, savedExtras]);
   const rowNumberControl = useMemo<VirtualColumnControl>(
     () => ({
       visible: rowNumberVisible,
-      onToggle: () => setRowNumberColumnVisible(!rowNumberVisible),
-      onReset: () => setRowNumberColumnVisible(false),
+      onToggle: () => setRowNumberVisible(!rowNumberVisible),
+      onReset: () => setRowNumberVisible(false),
     }),
-    [rowNumberVisible, setRowNumberColumnVisible],
+    [rowNumberVisible],
   );
 
   const handleColumnResize = useCallback(
@@ -737,6 +778,38 @@ function DataTableInner<T>({
     [table],
   );
 
+  /**
+   * The header sort button. A plain click sorts by this column alone, in the
+   * next direction of the column. A Shift+click adds the column to the current
+   * sort: a new column is appended ascending, an ascending one turns
+   * descending in place, and a descending one leaves the sort. The number of
+   * sorted columns stays within `maxSortCount`.
+   */
+  const maxSortCount = table.limits?.maxSortCount ?? DEFAULT_MAX_SORT_COUNT;
+  const handleSortToggle = useCallback(
+    (field: string, additive: boolean) => {
+      const current = table.sorting;
+      const existing = current.find((s) => s.field === field);
+      if (!additive) {
+        const next = nextSortDirection(existing ? (existing.direction === "asc" ? "ascend" : "descend") : undefined);
+        table.setSorting(next ? [{ field, direction: next === "ascend" ? "asc" : "desc" }] : []);
+        return;
+      }
+      if (!existing) {
+        if (current.length >= maxSortCount) {
+          messageApi.warning(locale.sortLimit(maxSortCount));
+          return;
+        }
+        table.setSorting([...current, { field, direction: "asc" }]);
+      } else if (existing.direction === "asc") {
+        table.setSorting(current.map((s) => (s.field === field ? { field, direction: "desc" } : s)));
+      } else {
+        table.setSorting(current.filter((s) => s.field !== field));
+      }
+    },
+    [table, maxSortCount, messageApi, locale],
+  );
+
   /** The content wrapping preference, valid per column and independent of sorting/filtering; it is persisted through `columnState.wrap`. */
   const handleWrapToggle = useCallback(
     (key: string) => {
@@ -756,6 +829,8 @@ function DataTableInner<T>({
       const onFilterShortcut = filterBarLimits && field !== null && ruleOperatorsFor(col).length ? () => requestFilter(field) : undefined;
       const sortable = Boolean(col.sortable) && field !== null;
       const sortDirection = field === null ? undefined : sortOrderFor(field, table.sorting);
+      const sortPosition = field === null ? -1 : table.sorting.findIndex((s) => s.field === field);
+      const sortIndex = table.sorting.length > 1 && sortPosition >= 0 ? sortPosition + 1 : undefined;
       const wrap = columnStateByKey.get(col.key)?.wrap ?? true;
       return {
         key: col.key,
@@ -767,9 +842,14 @@ function DataTableInner<T>({
             sortDirection={sortDirection}
             wrap={wrap}
             density={table.headerDensity}
+            mode={headerMode}
             onSortChange={(direction) => {
               if (field !== null) handleSortChange(field, direction);
             }}
+            onSortToggle={(additive) => {
+              if (field !== null) handleSortToggle(field, additive);
+            }}
+            sortIndex={sortIndex}
             onWrapToggle={() => handleWrapToggle(col.key)}
             onFilterShortcut={onFilterShortcut}
           />
@@ -817,9 +897,11 @@ function DataTableInner<T>({
     token,
     handleColumnResize,
     handleSortChange,
+    handleSortToggle,
     handleWrapToggle,
     filterBarLimits,
     requestFilter,
+    headerMode,
   ]);
 
   /**
@@ -880,27 +962,16 @@ function DataTableInner<T>({
   // selection is cleared with "clear selection". The first render uses the
   // default (visible); the stored value is applied after hydration (see
   // `useDataTable`).
-  const [selectionVisible, setSelectionVisible] = useState(true);
-  useIsomorphicLayoutEffect(() => {
-    setSelectionVisible(tableId ? readSelectionColumnVisible(tableId) : true);
-  }, [tableId]);
-  const setSelectionColumnVisible = useCallback(
-    (visible: boolean) => {
-      setSelectionVisible(visible);
-      if (tableId) writeSelectionColumnVisible(tableId, visible);
-    },
-    [tableId],
-  );
   const selectionControl = useMemo<VirtualColumnControl | undefined>(
     () =>
       selectable
         ? {
             visible: selectionVisible,
-            onToggle: () => setSelectionColumnVisible(!selectionVisible),
-            onReset: () => setSelectionColumnVisible(true),
+            onToggle: () => setSelectionVisible(!selectionVisible),
+            onReset: () => setSelectionVisible(true),
           }
         : undefined,
-    [selectable, selectionVisible, setSelectionColumnVisible],
+    [selectable, selectionVisible],
   );
 
   const rowSelection: TableProps<T>["rowSelection"] | undefined = selectable && selectionVisible
@@ -930,14 +1001,109 @@ function DataTableInner<T>({
     return [rowNumberColumn, ...(hasRowSelection ? [Table.SELECTION_COLUMN] : []), ...(antdColumns ?? [])];
   }, [rowNumberVisible, antdColumns, locale, rowNumberOffset, table.headerDensity, table.density, token, hasRowSelection]);
 
+  // --- Settings menu ---
+  const settingsOptions: SettingsOptions | null = settings === false ? null : settings === true ? {} : settings;
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * "Fit to width": the visible data columns are rescaled from their RENDERED
+   * widths, so that together with the virtual columns (row number, selection)
+   * they fill the width of the table's container. The result is an ordinary
+   * column state, so it can be resized further and saved.
+   */
+  const fitToWidth = useCallback(() => {
+    const root = tableWrapRef.current;
+    const tableElement = root?.querySelector("table");
+    if (!root || !tableElement) return;
+    const widthOf = new Map<string, number>();
+    root.querySelectorAll<HTMLElement>("thead th[data-dtx-column]").forEach((th) => {
+      const key = th.dataset.dtxColumn;
+      if (key && !widthOf.has(key)) widthOf.set(key, th.getBoundingClientRect().width);
+    });
+    const current = visibleColumns.map((col) => ({
+      key: col.key,
+      width: widthOf.get(col.key) || columnStateByKey.get(col.key)?.width || col.width || 150,
+    }));
+    const dataWidth = current.reduce((sum, c) => sum + c.width, 0);
+    const otherWidth = Math.max(0, tableElement.getBoundingClientRect().width - [...widthOf.values()].reduce((sum, w) => sum + w, 0));
+    const widths = fitColumnWidths(current, root.clientWidth - otherWidth);
+    if (!widths.size || dataWidth <= 0) return;
+    table.setColumnState(table.columnState.map((cs) => (widths.has(cs.key) ? { ...cs, width: widths.get(cs.key) } : cs)));
+  }, [visibleColumns, columnStateByKey, table]);
+
+  const changeDensity = useCallback(
+    (density: Density) => {
+      table.setDensity(density);
+      table.setHeaderDensity(density);
+    },
+    [table],
+  );
+
+  const { saveView: tableSaveView, resetView: tableResetView } = table;
+  const saveView = useCallback(async () => {
+    if (!tableSaveView) return;
+    try {
+      await tableSaveView({ extras: { [SELECTION_COLUMN_EXTRA]: selectionVisible, [ROW_NUMBER_COLUMN_EXTRA]: rowNumberVisible } });
+      messageApi.success(locale.viewSaved);
+    } catch {
+      messageApi.error(locale.viewSaveFailed);
+    }
+  }, [tableSaveView, selectionVisible, rowNumberVisible, messageApi, locale]);
+
+  const resetView = useCallback(async () => {
+    setSelectionVisible(true);
+    setRowNumberVisible(false);
+    // The records an earlier version wrote for the virtual columns go too, or they would come back on the next visit.
+    if (tableId) {
+      writeSelectionColumnVisible(tableId, true);
+      writeRowNumberColumnVisible(tableId, false);
+    }
+    try {
+      if (tableResetView) {
+        await tableResetView();
+      } else {
+        table.reset();
+        table.resetColumns();
+      }
+      messageApi.info(locale.viewReset);
+    } catch {
+      messageApi.error(locale.viewSaveFailed);
+    }
+  }, [tableResetView, table, tableId, messageApi, locale]);
+
+  const densityOption = settingsOptions?.density;
+  const densityChoices = useMemo(
+    () =>
+      Array.isArray(densityOption)
+        ? densityOption
+        : [
+            { value: "mini" as const, label: locale.densityCompact },
+            { value: "xsmall" as const, label: locale.densityDefault },
+            { value: "compact" as const, label: locale.densityComfortable },
+          ],
+    [densityOption, locale],
+  );
+  const settingsMenu = settingsOptions ? (
+    <SettingsMenu
+      density={table.density}
+      densityChoices={densityChoices}
+      onDensityChange={densityOption !== false ? changeDensity : undefined}
+      onFitToWidth={settingsOptions.fitToWidth !== false ? fitToWidth : undefined}
+      onSave={settingsOptions.save !== false && tableId && tableSaveView ? saveView : undefined}
+      onReset={settingsOptions.reset !== false ? resetView : undefined}
+    />
+  ) : null;
+  const extraContent = typeof toolbarExtra === "function" ? toolbarExtra(table) : toolbarExtra;
+
   const selectedCount = table.selectedRowKeys.length;
   const showSelectionSummary = Boolean(selectable) && selectedCount > 0;
-  const hasToolbar = Boolean(searchable || columnManagement || showSelectionSummary || exportDefinition);
+  const hasToolbar = Boolean(searchable || columnManagement || showSelectionSummary || exportDefinition || settingsMenu || (extraContent !== null && extraContent !== undefined && extraContent !== false));
   const runExport = useCallback(
     (format: ExportFormat, scope: ExportScope) => {
       table.exportData(format, scope, { title: locale.exportDocumentTitle }).then(
         (outcome) => {
           if (outcome === "started") messageApi.success(locale.exportStarted);
+          else if (outcome === "queued") messageApi.info(locale.exportQueued);
         },
         (cause: unknown) => {
           if (isExportRowLimitError(cause)) {
@@ -979,6 +1145,7 @@ function DataTableInner<T>({
                 maxInValues={filterBarLimits.maxInValues}
                 mode={filterBarLimits.mode}
                 maxDepth={filterBarLimits.maxDepth}
+                addButton={filterBarLimits.addButton}
                 request={filterRequest}
               />
             </div>
@@ -1000,6 +1167,7 @@ function DataTableInner<T>({
                   style={{ maxWidth: 320 }}
                 />
               ) : null}
+              {extraContent}
               {/*
                 Because the selection is PRESERVED across filter/search/page
                 changes, and the `selected` export is not combined with the active
@@ -1032,11 +1200,13 @@ function DataTableInner<T>({
                   selectionBlocked={table.exportSelectionBlocked}
                 />
               ) : null}
+              {settingsMenu}
             </Space>
           ) : null}
         </div>
       ) : null}
       {table.error ? (errorRender ? <>{errorRender(table.error, table.reload)}</> : <DefaultErrorAlert table={table} error={table.error} />) : null}
+      <div ref={tableWrapRef}>
       <Table<T>
         dataSource={table.data}
         columns={tableColumns}
@@ -1050,6 +1220,7 @@ function DataTableInner<T>({
         rowSelection={rowSelection}
         locale={{ emptyText: empty ?? <Empty description={locale.emptyText} /> }}
       />
+      </div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <Typography.Text>{locale.paginationTotal(rangeFrom, rangeTo, total)}</Typography.Text>
         <Pagination
@@ -1068,7 +1239,7 @@ function DataTableInner<T>({
   return <ConfigProvider theme={tableTheme}>{localized}</ConfigProvider>;
 }
 
-function DataTableFromOptions<T>(props: UseDataTableOptions<T> & CommonProps) {
+function DataTableFromOptions<T>(props: UseDataTableOptions<T> & CommonProps<T>) {
   const table = useDataTable(props);
   return (
     <DataTableInner
@@ -1082,13 +1253,17 @@ function DataTableFromOptions<T>(props: UseDataTableOptions<T> & CommonProps) {
       fontFamily={props.fontFamily}
       locale={props.locale}
       filterBar={props.filterBar}
+      headerMode={props.headerMode}
+      settings={props.settings}
+      toolbarExtra={props.toolbarExtra}
     />
   );
 }
 
 /**
- * The Ant Design v6 data table: a toolbar (search, column management, export),
- * a filter bar, sortable and resizable columns, optional row selection and a
+ * The Ant Design v6 data table: a toolbar (search, column management, export,
+ * settings, and your own `toolbarExtra`), a filter bar, sortable (also by
+ * several columns with Shift+click) and resizable columns, optional row selection and a
  * pagination row, all rendered from a `TableInstance` produced by
  * `useDataTable` from `@datatablex/react`.
  *
@@ -1102,8 +1277,8 @@ function DataTableFromOptions<T>(props: UseDataTableOptions<T> & CommonProps) {
  *   outside the table can reach it; the hook options are not passed.
  *
  * The interface props (`searchable`, `selectable`, `columnManagement`,
- * `export`, `empty`, `errorRender`, `fontFamily`, `locale`, `filterBar`) are
- * common to both forms. The texts the table produces come from `locale`, which
+ * `export`, `empty`, `errorRender`, `fontFamily`, `locale`, `filterBar`,
+ * `headerMode`, `settings`, `toolbarExtra`) are common to both forms. The texts the table produces come from `locale`, which
  * is merged over the default `enUS`; Ant Design's own texts are set through
  * `ConfigProvider.locale`.
  *
@@ -1150,7 +1325,7 @@ function DataTableFromOptions<T>(props: UseDataTableOptions<T> & CommonProps) {
  */
 export function DataTable<T>(props: DataTableProps<T>) {
   if (props.table !== undefined) {
-    const { table, searchable, selectable, columnManagement, export: exportDefinition, empty, errorRender, fontFamily, locale, filterBar } = props;
+    const { table, searchable, selectable, columnManagement, export: exportDefinition, empty, errorRender, fontFamily, locale, filterBar, headerMode, settings, toolbarExtra } = props;
     return (
       <DataTableInner
         table={table}
@@ -1163,6 +1338,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
         fontFamily={fontFamily}
         locale={locale}
         filterBar={filterBar}
+        headerMode={headerMode}
+        settings={settings}
+        toolbarExtra={toolbarExtra}
       />
     );
   }

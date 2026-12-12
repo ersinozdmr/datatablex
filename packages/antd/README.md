@@ -44,7 +44,7 @@ export function AccessLogsTable() {
       dataSource={dataSource}
       columns={columns}
       rowKey="id"
-      tableId="access-logs" // when given, the column state is persisted in localStorage
+      tableId="access-logs" // when given, Settings > Save keeps the view for the next visit
       searchable
       columnManagement
     />
@@ -89,12 +89,78 @@ In development mode, `field: null` combined with `sortable`/`filterable`, and di
 
 ## Filters
 
-The filter bar is the table's only filter interface. If there is a column with `filterable: true`, it is shown above the table by default; active filters appear as chips. `+ Add filter` adds a rule by choosing field, then condition, then value. Clicking a chip edits the rule, `×` deletes it, and `Clear all` removes every filter. Each chip makes a single `setFilters` call with its own "Apply". "Filter" in the column header menu opens the rule editor for that field in the bar and focuses its value box; if the field already has a single rule, that rule is opened for editing.
+The filter bar is the table's only filter interface. If there is a column with `filterable: true`, it is shown above the table by default; active filters appear as chips. Rules are added from "Filter" in the column header menu. The `+ Add filter` button, which adds a rule by choosing field, then condition, then value, is hidden by default; `filterBar={{ addButton: true }}` shows it. Clicking a chip edits the rule, `×` deletes it, and `Clear all` removes every filter. Each chip makes a single `setFilters` call with its own "Apply". "Filter" in the column header menu opens the rule editor for that field in the bar and focuses its value box; if the field already has a single rule, that rule is opened for editing.
 
 ```tsx
 <DataTable {...props} />                              // the bar is on by default (simple mode)
 <DataTable {...props} filterBar={{ maxRules: 20 }} />
-<DataTable {...props} filterBar={false} />            // no filter interface on the table
+<DataTable {...props} filterBar={{ addButton: true }} />
+<DataTable {...props} filterBar={false} />            // no filter interface; the headers switch to simple mode
+```
+
+## Column headers
+
+`headerMode` decides how a header behaves:
+
+- **`"standard"`** (default): hovering a header shows a round sort button right after the title and a round `⋮` button at its right end; the title keeps the left edge of the cell content. The sort button sorts directly: ascending, descending, off in turn; it stays visible while the column is sorted. The `⋮` button opens the header menu (filter, sort, wrap). Clicking the header text does nothing.
+- **`"simple"`**: the whole header is a sort button (ascending, descending, off), with the arrow icon on it. There is no header menu and no filtering, so the filter bar is not shown. `filterBar={false}` selects this mode unless `headerMode` is given.
+
+**Multi-column sort:** in both modes, Shift+click adds a column to the current sort instead of replacing it. A new column is appended ascending, an ascending one turns descending in place, and a descending one leaves the sort. While more than one column is sorted, a number next to the arrow shows each column's position (1, 2, …). The number of sorted columns stays within the endpoint's `maxSortCount` (3 when there is no meta); beyond it the `sortLimit` message is shown. A plain click sorts by that column alone again. The sort submenu of the header menu always sorts by one column.
+
+```tsx
+<DataTable {...props} headerMode="simple" />
+```
+
+The round buttons carry the class `dtx-header-button` (exported as `HEADER_BUTTON_CLASS`) with the modifiers `--sort`, `--menu`, `--active` (the column is sorted) and `--hover` (the background shows). Their colors come from CSS variables, so you can restyle only these buttons; without them the theme tokens apply:
+
+| Variable                         | What                          | Fallback token       |
+| -------------------------------- | ----------------------------- | -------------------- |
+| `--dtx-header-icon-color`        | the icon                      | `colorTextSecondary` |
+| `--dtx-header-icon-active-color` | the arrow of a sorted column  | `colorPrimary`       |
+| `--dtx-header-button-hover-bg`   | the round background on hover | `colorFillSecondary` |
+
+```css
+.orders-table {
+  --dtx-header-icon-color: #6b7280;
+  --dtx-header-icon-active-color: #0f62fe;
+  --dtx-header-button-hover-bg: #e5e7eb;
+}
+```
+
+## Settings menu and saved views
+
+> **Experimental:** the saved view (`saveView`, `resetView`, `viewStorage`) may change during 0.x; see [STABILITY.md](https://github.com/ersinozdmr/datatablex/blob/main/STABILITY.md).
+
+The gear button at the right end of the toolbar opens the settings menu:
+
+- **Row height:** Narrow, Default or Wide (the `mini`, `xsmall` and `compact` densities, for the body and the header). `settings={{ density: [...] }}` offers your own densities and labels instead, for example `[{ value: "xsmall", label: "Dense" }, { value: "middle", label: "Normal" }, { value: "large", label: "Roomy" }]`. The default density of the table is `xsmall`.
+- **Fit to width:** resizes the visible columns proportionally so the table fits its container without horizontal overflow. The result is ordinary column widths: you can resize them further and save them.
+- **Save** (only with `tableId`): stores the view (column widths, order and visibility, the "No" and selection columns, filters, sorting, page size, row height). The table opens with it on the next visit. Nothing is persisted until you save.
+- **Reset to defaults:** returns everything to the defaults of the props and deletes the saved view.
+
+A query in the URL (`syncWithUrl`) wins over the saved query, so a shared link shows what was shared; the saved columns and row height still apply. Views are kept in localStorage by default; pass `viewStorage` (see the `@datatablex/react` README) to keep them per user on your server.
+
+```tsx
+<DataTable {...props} settings={false} />                          // no settings button
+<DataTable {...props} settings={{ fitToWidth: false, reset: false }} /> // turn single items off
+```
+
+## Toolbar
+
+Every built-in item can be turned on or off: `searchable`, `columnManagement`, `export`, `settings` and `filterBar`. `toolbarExtra` puts your own content (a switch, a button, anything) in the toolbar, before the built-in buttons. The function form receives the table instance:
+
+```tsx
+<DataTable
+  {...props}
+  toolbarExtra={(table) => (
+    <Switch
+      checkedChildren="Archived"
+      unCheckedChildren="Archived"
+      checked={showArchived}
+      onChange={setShowArchived}
+    />
+  )}
+/>
 ```
 
 The value editor and the conditions come from the column's `type` automatically; you do not write a filter component per screen:
@@ -195,10 +261,10 @@ The texts that take a column name (`columnMenu`, `minInput`, `moveUp` and so on)
 
 - **An error does not remove the table.** While `table.error` is set, the default view is an `Alert` above the table; the toolbar, the column menus and the last data stay in place. `createRestDataSource` also validates the envelope of a 2xx response: a body that is not JSON, or that does not match the `data`/`pagination` shape, surfaces as an explicit error. The shape of the rows is not validated. On `!res.ok` it throws a `DataTableRequestError` that carries the HTTP status: on 4xx, "Retry" is hidden and "Clear Query" is shown, which clears filters, search and sorting. If `errorRender` is given, it is rendered in the same place (above the table).
 - **`maxSearchLength`** (default 200) truncates the search box and trims `setSearch`; if there is no `metaEndpoint`, give the same value as the backend's `maxSearchLength`.
-- **Layout:** the filter bar and the toolbar (search, selection counter, Columns, Export) share one row: the bar fills the left side and the toolbar sits at the right end; on a narrow screen it wraps below. The toolbar buttons are the same (small) size as the filter bar's. Pagination is under the table, with the range summary on the left and the buttons on the right.
+- **Layout:** the filter bar and the toolbar (your `toolbarExtra`, search, selection counter, Columns, Export, Settings) share one row: the bar fills the left side and the toolbar sits at the right end; on a narrow screen it wraps below. The toolbar buttons are the same (small) size as the filter bar's. Pagination is under the table, with the range summary on the left and the buttons on the right.
 - **"No" column:** a virtual row number column, hidden by default and shown at the far left, turned on with the "No" row in the `columnManagement` panel. The number is the position in the server order (it continues across pages); the column cannot be sorted, because the number is not a backend field.
 - **Selection counter:** when `selectable` is on and there is a selection, "N selected" and "Clear Selection" appear in the toolbar, to the left of the buttons (the selection is kept across filter and page changes).
-- **Column width:** the handle on the right edge of the header runs along the whole table; it can also be grabbed and dragged over the rows, and a thin line appears at the column edge on hover. It is also adjusted with the left/right arrow keys; the width is written to `columnState` and stored with `tableId`.
+- **Column width:** the handle on the right edge of the header runs along the whole table; it can also be grabbed and dragged over the rows, and a thin line appears at the column edge on hover. It is also adjusted with the left/right arrow keys; the width is written to `columnState` and saved with the view (Settings > Save).
 - **Header appearance:** the header row has no background, and there are no vertical dividers between column names.
 - **Font:** the `fontFamily` prop replaces the default `Segoe UI` stack; `fontFamily={false}` inherits the font of the consumer's theme (the header appearance still applies).
 
@@ -234,7 +300,7 @@ import { pdfExporter } from "@datatablex/react/pdf"; // requires pdfmake
 ```
 
 - The menu shows only the available formats: CSV, those registered with `exporters`, and those the server produces (once the meta arrives). A format that has neither a registered adapter nor server support is not shown; after the first load finishes, a warning is printed once in development mode.
-- When a download starts, the `locale.exportStarted` notification ("Download started. You can find the file in your browser's downloads.") appears. If the row limit is exceeded (`ExportRowLimitError`), `exportRowLimitClient` ("Choose CSV or narrow the filters") or `exportRowLimitServer` is shown; if the server is busy (`ExportBusyError`, 429), `exportBusy` is shown.
+- When a download starts, the `locale.exportStarted` notification ("Download started. You can find the file in your browser's downloads.") appears. When the server queues the export for background production (`exportData` resolves with `"queued"`), `locale.exportQueued` is shown instead. If the row limit is exceeded (`ExportRowLimitError`), `exportRowLimitClient` ("Choose CSV or narrow the filters") or `exportRowLimitServer` is shown; if the server is busy (`ExportBusyError`, 429), `exportBusy` is shown.
 
 - `selected` is disabled when there is no selection; when there is one, "Selected rows (n)" is shown.
 - While the table is loading, the formats are disabled for "This page" and a warning is shown.

@@ -135,3 +135,64 @@ export const LockIcon = () => (
     <path d="M8 11V7a4 4 0 0 1 8 0v4" />
   </Icon>
 );
+/** Settings (gear) icon. */
+export const SettingsIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+  </Icon>
+);
+/** Fit to width icon. */
+export const FitWidthIcon = () => (
+  <Icon>
+    <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />
+  </Icon>
+);
+/** Save icon. */
+export const SaveIcon = () => (
+  <Icon>
+    <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+    <path d="M7 3v5h8M7 21v-7h10v7" />
+  </Icon>
+);
+/** Reset (counterclockwise arrow) icon. */
+export const ResetIcon = () => (
+  <Icon>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+);
+/**
+ * The sort arrow of a column header, drawn at its rendered size (18px on an
+ * 18 unit grid) so the shaft sits on whole pixels and stays sharp. It does not scale with the font size.
+ */
+function HeaderArrow({ down }: { down: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flex: "none", display: "block" }}
+    >
+      <path d={down ? "M9 4v10M5.5 10.5L9 14l3.5-3.5" : "M9 14V4M5.5 7.5L9 4l3.5 3.5"} />
+    </svg>
+  );
+}
+/** Ascending sort arrow of a column header. */
+export const HeaderSortAscIcon = () => <HeaderArrow down={false} />;
+/** Descending sort arrow of a column header. */
+export const HeaderSortDescIcon = () => <HeaderArrow down />;
+/** The menu button icon of a column header (vertical three dots), drawn at its rendered size like the header arrow. */
+export const HeaderMoreIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true" style={{ flex: "none", display: "block" }}>
+    <circle cx="9" cy="3.75" r="1.6" />
+    <circle cx="9" cy="9" r="1.6" />
+    <circle cx="9" cy="14.25" r="1.6" />
+  </svg>
+);
