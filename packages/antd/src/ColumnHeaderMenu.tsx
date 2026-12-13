@@ -35,6 +35,14 @@ export interface ColumnHeaderMenuProps<T> {
   sortDirection: SortDirection;
   /** Whether the cell content wraps onto multiple lines. It applies to every column, independent of sorting and filtering. */
   wrap: boolean;
+  /**
+   * Whether the header title wraps onto several lines. When `false` the title
+   * stays on one line, is cut with an ellipsis, and shows the full text as a
+   * tooltip.
+   *
+   * @default false
+   */
+  titleWrap?: boolean;
   /** Density of the table. The padding is taken from the `<th>` (see `cellPadding` in `density.ts`) and re-applied here so the trigger looks consistent at every size. */
   density: Density;
   /**
@@ -164,6 +172,7 @@ export function ColumnHeaderMenu<T>({
   sortable,
   sortDirection,
   wrap,
+  titleWrap = false,
   density,
   mode = "standard",
   onSortChange,
@@ -356,14 +365,29 @@ export function ColumnHeaderMenu<T>({
         data-testid={`column-sort-index-${column.key}`}
         aria-hidden="true"
         className={`${HEADER_BUTTON_CLASS}-index`}
-        style={{ flex: "none", fontSize: 11, lineHeight: 1, marginInlineStart: -4, color: `var(--dtx-header-icon-active-color, ${token.colorPrimary})` }}
+        style={{ flex: "none", fontSize: 11, lineHeight: 1, color: `var(--dtx-header-icon-active-color, ${token.colorPrimary})` }}
       >
         {sortIndex}
       </span>
     ) : null;
   // The title starts at the same left edge as the cell content; the sort arrow
-  // follows the text, and the menu button is pushed to the right end.
-  const titleNode = <span style={{ flex: "0 1 auto", minWidth: 0, overflow: "hidden", textAlign: "start" }}>{title}</span>;
+  // follows the text, and the menu button is pushed to the right end. On one
+  // line (the default) the title is cut with an ellipsis and the full text is
+  // the tooltip; the buttons take room from it only while they show.
+  const titleNode = (
+    <span
+      title={titleWrap ? undefined : label}
+      style={{
+        flex: "0 1 auto",
+        minWidth: 0,
+        overflow: "hidden",
+        textAlign: "start",
+        ...(titleWrap ? {} : { whiteSpace: "nowrap", textOverflow: "ellipsis" }),
+      }}
+    >
+      {title}
+    </span>
+  );
   const containerStyle: CSSProperties = {
     // Same background tone as the row hover (`token.controlItemBgHover`). The
     // area covers the whole cell: the `<th>`'s own padding is reduced to 0
@@ -383,7 +407,8 @@ export function ColumnHeaderMenu<T>({
     color: "inherit",
     display: "flex",
     alignItems: "center",
-    gap: 4,
+    // No gap: a hidden button takes no room, so the spacing is the margin of a
+    // button that shows (see `RoundButton`).
     transition: "background-color 0.15s",
   };
   const hoverHandlers = {
@@ -460,7 +485,7 @@ export function ColumnHeaderMenu<T>({
           visible={active}
           haspopup
           expanded={open}
-          // Keeps clear of the resize handle at the right edge of the cell.
+          // Pushed to the right end; keeps clear of the resize handle at the right edge of the cell.
           style={{ marginInlineStart: "auto", marginInlineEnd: 4 }}
         >
           <HeaderMoreIcon />
@@ -501,9 +526,10 @@ interface RoundButtonProps extends Omit<HTMLAttributes<HTMLElement>, "style" | "
 /**
  * The round header button: an icon with a round `colorFillSecondary`
  * background while the pointer is on it (not after a click). A hidden button
- * is only transparent, so it keeps its place (the title does not
- * shift when it appears) and stays reachable with the keyboard. It forwards
- * its ref and the remaining props, because a `Popover` trigger injects both.
+ * takes no room (zero width, no margin), so a narrow column keeps its whole
+ * width for the title; it stays in the DOM and reachable with the keyboard,
+ * and shows as soon as it gets focus. It forwards its ref and the remaining
+ * props, because a `Popover` trigger injects both.
  */
 const RoundButton = forwardRef<HTMLButtonElement, RoundButtonProps>(function RoundButton(
   { testId, kind, ariaLabel, visible, emphasized, decorative, highlighted, haspopup, expanded, style, children, ...rest },
@@ -535,7 +561,10 @@ const RoundButton = forwardRef<HTMLButtonElement, RoundButtonProps>(function Rou
     fontSize: 16,
     opacity: visible ? 1 : 0,
     transition: "opacity 0.15s, background-color 0.15s",
+    marginInlineStart: 4,
     ...style,
+    // Hidden: no room in the row. An `auto` start margin (the menu button) stays, it only pushes.
+    ...(visible ? {} : { width: 0, overflow: "hidden", marginInlineStart: style?.marginInlineStart === "auto" ? "auto" : 0, marginInlineEnd: 0 }),
   };
   if (decorative) {
     return (

@@ -87,6 +87,15 @@ export interface SettingsOptions {
    * @default true
    */
   reset?: boolean;
+  /**
+   * "Wrap header text": a switch that lets the header titles wrap onto
+   * several lines. Off by default: a title stays on one line, is cut with an
+   * ellipsis and shows the full text as a tooltip. The choice is saved with
+   * the view.
+   *
+   * @default true
+   */
+  headerWrap?: boolean;
 }
 
 /** Props shared by both forms of `DataTableProps`. */

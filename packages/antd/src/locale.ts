@@ -94,6 +94,8 @@ export interface DataTableLocale {
   densityComfortable: string;
   /** Action that resizes the columns so the table fits the available width. */
   fitToWidth: string;
+  /** Switch that lets the header titles wrap onto several lines. */
+  wrapHeaders: string;
   /** Action that saves the current view (columns, filters, sorting, density) for the next visit. */
   saveView: string;
   /** Shown after the view was saved. */
@@ -374,6 +376,7 @@ export const trTR: DataTableLocale = {
   densityDefault: "Varsayılan",
   densityComfortable: "Geniş",
   fitToWidth: "Ekrana sığdır",
+  wrapHeaders: "Başlıkları kaydır",
   saveView: "Kaydet",
   viewSaved: "Görünüm kaydedildi. Tablo bir sonraki açılışta bu ayarlarla açılacak.",
   viewSaveFailed: "Görünüm kaydedilemedi.",
@@ -545,6 +548,7 @@ export const enUS: DataTableLocale = {
   densityDefault: "Default",
   densityComfortable: "Wide",
   fitToWidth: "Fit to width",
+  wrapHeaders: "Wrap header text",
   saveView: "Save",
   viewSaved: "View saved. The table will open with these settings next time.",
   viewSaveFailed: "The view could not be saved.",
