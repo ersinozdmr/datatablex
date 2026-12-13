@@ -102,6 +102,39 @@ describe("<DataTable> — header buttons (standard mode)", () => {
     expect(sortButton.getAttribute("style")).toContain("var(--dtx-header-icon-active-color");
   });
 
+  it("a hidden button takes no room in the header; it shows on hover and on keyboard focus", async () => {
+    const { source } = recordingSource();
+    render(<DataTable dataSource={source} columns={columns} rowKey="id" />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    const sortButton = screen.getByTestId("column-sort-age");
+    const menuButton = screen.getByTestId("column-header-trigger-age");
+    for (const b of [sortButton, menuButton]) {
+      expect(b.style.width).toBe("0px");
+      expect(b.style.marginInlineEnd).toBe("0px");
+    }
+    expect(sortButton.style.marginInlineStart).toBe("0px");
+    const user = userEvent.setup();
+    await user.hover(screen.getByTestId("column-header-age"));
+    await waitFor(() => expect(sortButton.style.width).toBe("22px"));
+    expect(menuButton.style.width).toBe("22px");
+    await user.unhover(screen.getByTestId("column-header-age"));
+    await waitFor(() => expect(sortButton.style.width).toBe("0px"));
+    sortButton.focus();
+    await waitFor(() => expect(sortButton.style.width).toBe("22px"));
+  });
+
+  it("a sorted column keeps its arrow (and its room) without hover", async () => {
+    const { source } = recordingSource();
+    render(<DataTable dataSource={source} columns={columns} rowKey="id" />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("column-sort-age"));
+    await user.unhover(screen.getByTestId("column-header-age"));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await waitFor(() => expect(screen.getByTestId("column-header-trigger-age").style.width).toBe("0px"));
+    expect(screen.getByTestId("column-sort-age").style.width).toBe("22px");
+  });
+
   it("the round three-dot button opens the header menu; a column that cannot be sorted has no sort button", async () => {
     const { source } = recordingSource();
     render(<DataTable dataSource={source} columns={columns} rowKey="id" />);
@@ -266,6 +299,45 @@ describe("<DataTable> — settings menu", () => {
     await user.click(await screen.findByRole("button", { name: /Reset to defaults/ }));
     await waitFor(() => expect(window.localStorage.getItem("datatablex:view:people")).toBeNull());
     await waitFor(() => expect(screen.getByTestId("column-sort-age").closest("th")).not.toHaveAttribute("aria-sort"));
+  });
+
+  it("header titles stay on one line with the full text as a tooltip; the switch wraps them and Save keeps it; Reset turns it off", async () => {
+    function Table() {
+      const [source] = useState(() => recordingSource());
+      return <DataTable dataSource={source.source} columns={columns} rowKey="id" tableId="people" />;
+    }
+    const title = () => screen.getByTestId("column-header-name").querySelector<HTMLElement>("span[title], span")!;
+    const first = render(<Table />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    expect(title().style.whiteSpace).toBe("nowrap");
+    expect(title().style.textOverflow).toBe("ellipsis");
+    expect(title()).toHaveAttribute("title", "Name");
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("settings-button"));
+    await user.click(await screen.findByTestId("settings-header-wrap"));
+    await waitFor(() => expect(title().style.whiteSpace).toBe(""));
+    expect(title()).not.toHaveAttribute("title");
+    await user.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(window.localStorage.getItem("datatablex:view:people")).not.toBeNull());
+    expect(JSON.parse(window.localStorage.getItem("datatablex:view:people")!).extras).toMatchObject({ headerWrap: true });
+    first.unmount();
+
+    render(<Table />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    expect(title().style.whiteSpace).toBe("");
+    await user.click(screen.getByTestId("settings-button"));
+    await user.click(await screen.findByRole("button", { name: /Reset to defaults/ }));
+    await waitFor(() => expect(title().style.whiteSpace).toBe("nowrap"));
+  });
+
+  it("settings.headerWrap={false} hides the switch", async () => {
+    const { source } = recordingSource();
+    render(<DataTable dataSource={source} columns={columns} rowKey="id" settings={{ headerWrap: false }} />);
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    await userEvent.setup().click(screen.getByTestId("settings-button"));
+    await screen.findByText("Fit to width");
+    expect(screen.queryByTestId("settings-header-wrap")).not.toBeInTheDocument();
   });
 
   it("settings.density offers the app's own densities and labels", async () => {

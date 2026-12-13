@@ -469,6 +469,8 @@ interface CommonProps<T> {
 /** The keys under which `<DataTable>` keeps the visibility of its virtual columns in `DataTableView.extras`. */
 const SELECTION_COLUMN_EXTRA = "selectionColumn";
 const ROW_NUMBER_COLUMN_EXTRA = "rowNumberColumn";
+/** The key under which `<DataTable>` keeps the header wrapping choice of the settings menu in `DataTableView.extras`. */
+const HEADER_WRAP_EXTRA = "headerWrap";
 
 /**
  * Column widths that fit `available` pixels: every column keeps its share of
@@ -723,9 +725,13 @@ function DataTableInner<T>({
   const savedExtras = table.savedView?.extras;
   const [rowNumberVisible, setRowNumberVisible] = useState(false);
   const [selectionVisible, setSelectionVisible] = useState(true);
+  // Header titles: one line with an ellipsis unless the user turns wrapping on in the settings menu (saved with the view).
+  const [headerWrap, setHeaderWrap] = useState(false);
   useIsomorphicLayoutEffect(() => {
     const savedRowNumber = savedExtras?.[ROW_NUMBER_COLUMN_EXTRA];
     const savedSelection = savedExtras?.[SELECTION_COLUMN_EXTRA];
+    const savedHeaderWrap = savedExtras?.[HEADER_WRAP_EXTRA];
+    setHeaderWrap(savedHeaderWrap === true);
     setRowNumberVisible(typeof savedRowNumber === "boolean" ? savedRowNumber : tableId ? readRowNumberColumnVisible(tableId) : false);
     setSelectionVisible(typeof savedSelection === "boolean" ? savedSelection : tableId ? readSelectionColumnVisible(tableId) : true);
   }, [tableId, savedExtras]);
@@ -841,6 +847,7 @@ function DataTableInner<T>({
             sortable={sortable}
             sortDirection={sortDirection}
             wrap={wrap}
+            titleWrap={headerWrap}
             density={table.headerDensity}
             mode={headerMode}
             onSortChange={(direction) => {
@@ -902,6 +909,7 @@ function DataTableInner<T>({
     filterBarLimits,
     requestFilter,
     headerMode,
+    headerWrap,
   ]);
 
   /**
@@ -1043,16 +1051,19 @@ function DataTableInner<T>({
   const saveView = useCallback(async () => {
     if (!tableSaveView) return;
     try {
-      await tableSaveView({ extras: { [SELECTION_COLUMN_EXTRA]: selectionVisible, [ROW_NUMBER_COLUMN_EXTRA]: rowNumberVisible } });
+      await tableSaveView({
+        extras: { [SELECTION_COLUMN_EXTRA]: selectionVisible, [ROW_NUMBER_COLUMN_EXTRA]: rowNumberVisible, [HEADER_WRAP_EXTRA]: headerWrap },
+      });
       messageApi.success(locale.viewSaved);
     } catch {
       messageApi.error(locale.viewSaveFailed);
     }
-  }, [tableSaveView, selectionVisible, rowNumberVisible, messageApi, locale]);
+  }, [tableSaveView, selectionVisible, rowNumberVisible, headerWrap, messageApi, locale]);
 
   const resetView = useCallback(async () => {
     setSelectionVisible(true);
     setRowNumberVisible(false);
+    setHeaderWrap(false);
     // The records an earlier version wrote for the virtual columns go too, or they would come back on the next visit.
     if (tableId) {
       writeSelectionColumnVisible(tableId, true);
@@ -1089,6 +1100,8 @@ function DataTableInner<T>({
       densityChoices={densityChoices}
       onDensityChange={densityOption !== false ? changeDensity : undefined}
       onFitToWidth={settingsOptions.fitToWidth !== false ? fitToWidth : undefined}
+      headerWrap={headerWrap}
+      onHeaderWrapChange={settingsOptions.headerWrap !== false ? setHeaderWrap : undefined}
       onSave={settingsOptions.save !== false && tableId && tableSaveView ? saveView : undefined}
       onReset={settingsOptions.reset !== false ? resetView : undefined}
     />

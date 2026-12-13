@@ -1,5 +1,11 @@
 # @datatablex/antd
 
+## 0.3.1
+
+### Patch Changes
+
+- 961fa6e: The round header buttons take no room while they are hidden, so a narrow column keeps its whole width for the title; they show on hover and on keyboard focus, and a sorted column keeps its arrow. **Behavior change:** header titles stay on one line by default, cut with an ellipsis and with the full text as a tooltip. The new "Wrap header text" switch in the settings menu (`settings.headerWrap`) lets them wrap; the choice is saved with the view.
+
 ## 0.3.0
 
 ### Minor Changes

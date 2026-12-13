@@ -102,7 +102,7 @@ The filter bar is the table's only filter interface. If there is a column with `
 
 `headerMode` decides how a header behaves:
 
-- **`"standard"`** (default): hovering a header shows a round sort button right after the title and a round `⋮` button at its right end; the title keeps the left edge of the cell content. The sort button sorts directly: ascending, descending, off in turn; it stays visible while the column is sorted. The `⋮` button opens the header menu (filter, sort, wrap). Clicking the header text does nothing.
+- **`"standard"`** (default): hovering a header shows a round sort button right after the title and a round `⋮` button at its right end; the title keeps the left edge of the cell content. The sort button sorts directly: ascending, descending, off in turn; it stays visible while the column is sorted. The `⋮` button opens the header menu (filter, sort, wrap). Clicking the header text does nothing. A hidden button takes no room, so a narrow column keeps its whole width for the title; the buttons show on hover and on keyboard focus.
 - **`"simple"`**: the whole header is a sort button (ascending, descending, off), with the arrow icon on it. There is no header menu and no filtering, so the filter bar is not shown. `filterBar={false}` selects this mode unless `headerMode` is given.
 
 **Multi-column sort:** in both modes, Shift+click adds a column to the current sort instead of replacing it. A new column is appended ascending, an ascending one turns descending in place, and a descending one leaves the sort. While more than one column is sorted, a number next to the arrow shows each column's position (1, 2, …). The number of sorted columns stays within the endpoint's `maxSortCount` (3 when there is no meta); beyond it the `sortLimit` message is shown. A plain click sorts by that column alone again. The sort submenu of the header menu always sorts by one column.
@@ -110,6 +110,8 @@ The filter bar is the table's only filter interface. If there is a column with `
 ```tsx
 <DataTable {...props} headerMode="simple" />
 ```
+
+**Header titles** stay on one line: a title that does not fit is cut with an ellipsis and shows its full text as a tooltip. "Wrap header text" in the settings menu lets the titles wrap onto several lines instead; the choice is saved with the view.
 
 The round buttons carry the class `dtx-header-button` (exported as `HEADER_BUTTON_CLASS`) with the modifiers `--sort`, `--menu`, `--active` (the column is sorted) and `--hover` (the background shows). Their colors come from CSS variables, so you can restyle only these buttons; without them the theme tokens apply:
 
@@ -135,7 +137,8 @@ The gear button at the right end of the toolbar opens the settings menu:
 
 - **Row height:** Narrow, Default or Wide (the `mini`, `xsmall` and `compact` densities, for the body and the header). `settings={{ density: [...] }}` offers your own densities and labels instead, for example `[{ value: "xsmall", label: "Dense" }, { value: "middle", label: "Normal" }, { value: "large", label: "Roomy" }]`. The default density of the table is `xsmall`.
 - **Fit to width:** resizes the visible columns proportionally so the table fits its container without horizontal overflow. The result is ordinary column widths: you can resize them further and save them.
-- **Save** (only with `tableId`): stores the view (column widths, order and visibility, the "No" and selection columns, filters, sorting, page size, row height). The table opens with it on the next visit. Nothing is persisted until you save.
+- **Wrap header text:** lets the header titles wrap onto several lines; off by default (one line with an ellipsis). `settings={{ headerWrap: false }}` hides the switch.
+- **Save** (only with `tableId`): stores the view (column widths, order and visibility, the "No" and selection columns, filters, sorting, page size, row height, header wrapping). The table opens with it on the next visit. Nothing is persisted until you save.
 - **Reset to defaults:** returns everything to the defaults of the props and deletes the saved view.
 
 A query in the URL (`syncWithUrl`) wins over the saved query, so a shared link shows what was shared; the saved columns and row height still apply. Views are kept in localStorage by default; pass `viewStorage` (see the `@datatablex/react` README) to keep them per user on your server.

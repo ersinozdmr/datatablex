@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Button, Divider, Popover, Segmented, Space, Typography } from "antd";
+import { Button, Divider, Popover, Segmented, Space, Switch, Typography } from "antd";
 import type { Density } from "@datatablex/react";
 import { FitWidthIcon, ResetIcon, SaveIcon, SettingsIcon } from "./icons.js";
 import { useDataTableLocale } from "./locale.js";
@@ -19,15 +19,27 @@ export interface SettingsMenuProps {
   densityChoices: readonly DensityChoice[];
   onDensityChange?: (density: Density) => void;
   onFitToWidth?: () => void;
+  /** Whether the header titles wrap onto several lines. */
+  headerWrap?: boolean;
+  onHeaderWrapChange?: (wrap: boolean) => void;
   onSave?: () => Promise<void>;
   onReset?: () => Promise<void>;
 }
 
 /**
  * The settings button of the toolbar and its panel: row height, fit to width,
- * and the save / reset pair of the saved view.
+ * header wrapping, and the save / reset pair of the saved view.
  */
-export function SettingsMenu({ density, densityChoices, onDensityChange, onFitToWidth, onSave, onReset }: SettingsMenuProps) {
+export function SettingsMenu({
+  density,
+  densityChoices,
+  onDensityChange,
+  onFitToWidth,
+  headerWrap = false,
+  onHeaderWrapChange,
+  onSave,
+  onReset,
+}: SettingsMenuProps) {
   const locale = useDataTableLocale();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"save" | "reset" | null>(null);
@@ -73,7 +85,13 @@ export function SettingsMenu({ density, densityChoices, onDensityChange, onFitTo
           {locale.fitToWidth}
         </Button>
       ) : null}
-      {hasViewActions && (onDensityChange || onFitToWidth) ? <Divider style={{ margin: "4px 0" }} /> : null}
+      {onHeaderWrapChange ? (
+        <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}>
+          <Typography.Text style={{ fontSize: 12 }}>{locale.wrapHeaders}</Typography.Text>
+          <Switch size="small" checked={headerWrap} onChange={onHeaderWrapChange} data-testid="settings-header-wrap" />
+        </label>
+      ) : null}
+      {hasViewActions && (onDensityChange || onFitToWidth || onHeaderWrapChange) ? <Divider style={{ margin: "4px 0" }} /> : null}
       {hasViewActions ? (
         <div style={{ display: "flex", gap: 8 }}>
           {onSave ? (
